@@ -1797,7 +1797,7 @@ if(M.auto){M.auto=0;play(0)}}
 draw()}
 /* ===== الأذان بشكل النسخة الجديدة + بصائر + البحث + الدخول ===== */
 var VOICES={"a1.mp3":"أحمد النفيس","a11-mansour-al-zahrani.mp3":"منصور الزهراني","a2.mp3":"مصطفى أوزجان (تركيا)","a3.mp3":"أذان الحرم المكي","a4.mp3":"أذان المدينة المنورة","https://www.islamcan.com/audio/adhan/azan1.mp3":"أذان (IslamCan)"};
-var CITIES=[["القاهرة — مصر",30.0444,31.2357,5],["الإسكندرية — مصر",31.2001,29.9187,5],["مكة المكرمة — السعودية",21.4225,39.8262,4],["المدينة المنورة — السعودية",24.4672,39.6111,4],["الرياض — السعودية",24.7136,46.6753,4],["جدة — السعودية",21.4858,39.1925,4],["الدمام — السعودية",26.4207,50.0888,4],["دبي — الإمارات",25.2048,55.2708,16],["الدوحة — قطر",25.2854,51.531,10],["الكويت — الكويت",29.3759,47.9774,9],["عمّان — الأردن",31.9454,35.9284,23],["القدس — فلسطين",31.7683,35.2137,3],["بيروت — لبنان",33.8938,35.5016,3],["دمشق — سوريا",33.5138,36.2765,3],["بغداد — العراق",33.3152,44.3661,3],["تونس — تونس",36.8065,10.1815,18],["الجزائر — الجزائر",36.7538,3.0588,19],["الدار البيضاء — المغرب",33.5731,-7.5898,21],["إسطنبول — تركيا",41.0082,28.9784,13],["لندن — بريطانيا",51.5074,-0.1278,3]];
+var CITIES=[["القاهرة — مصر",30.0444,31.2357,5],["الإسكندرية — مصر",31.2001,29.9187,5],["مكة المكرمة — السعودية",21.4225,39.8262,4],["المدينة المنورة — السعودية",24.4672,39.6111,4],["الرياض — السعودية",24.7136,46.6753,4],["جدة — السعودية",21.4858,39.1925,4],["الدمام — السعودية",26.4207,50.0888,4],["سكاكا — الجوف، السعودية",29.97,40.21,4,"سكاكا الجوف السعودية sakaka al jawf aljouf"],["دبي — الإمارات",25.2048,55.2708,16],["الدوحة — قطر",25.2854,51.531,10],["الكويت — الكويت",29.3759,47.9774,9],["عمّان — الأردن",31.9454,35.9284,23],["القدس — فلسطين",31.7683,35.2137,3],["بيروت — لبنان",33.8938,35.5016,3],["دمشق — سوريا",33.5138,36.2765,3],["بغداد — العراق",33.3152,44.3661,3],["تونس — تونس",36.8065,10.1815,18],["الجزائر — الجزائر",36.7538,3.0588,19],["الدار البيضاء — المغرب",33.5731,-7.5898,21],["إسطنبول — تركيا",41.0082,28.9784,13],["لندن — بريطانيا",51.5074,-0.1278,3]];
 var PN=[["Fajr","الفجر"],["Sunrise","الشروق"],["Dhuhr","الظهر"],["Asr","العصر"],["Maghrib","المغرب"],["Isha","العشاء"]];
 var AD={cfg:{},tm:null,tz:"",hijri:null,last:"",unlocked:false,token:0};
 try{AD.cfg=JSON.parse(localStorage.adhan||"{}")}catch(e){}
@@ -1805,6 +1805,12 @@ if(AD.cfg.cityIdx==null)AD.cfg.cityIdx=0;
 if(!AD.cfg.voice)AD.cfg.voice="a1.mp3";
 if(AD.cfg.off==null)AD.cfg.off=false;
 var saveAD=function(){try{localStorage.adhan=JSON.stringify(AD.cfg)}catch(e){}};
+/* أُضيفت سكاكا — الجوف بعد الدمام، فتُزاح فهارس المدن التالية مرة واحدة
+   حتى لا تتغير مدينة من اختار مدينة بعد الدمام في النسخة السابقة */
+if(AD.cfg.cityV!==2){if(AD.cfg.cityIdx>=7)AD.cfg.cityIdx++;AD.cfg.cityV=2;saveAD()}
+function cityMatch(cc,q){var raw=cc[0]+" "+(cc[4]||"");var hay=normD(raw)+" "+raw.toLowerCase();
+var toks=normD(q).split(" ").filter(Boolean).concat(String(q||"").toLowerCase().split(/[^a-z]+/).filter(Boolean));
+return toks.every(function(t){return hay.indexOf(t)>-1})}
 function voiceUrl(){var v=AD.cfg.voice;return /^https?:/.test(v)?v:"https://cdn.aladhan.com/audio/adhans/"+v}
 /* عنصر صوت واحد ثابت للأذان: يُحمَّل مسبقًا ويُفكّ قفله بنفسه عند أول تفاعل،
    فيشتغل وحده فور دخول وقت الصلاة دون رسالة تأكيد أو ضغط، مع رسالة فيها زر إيقاف */
@@ -1926,14 +1932,26 @@ times.append(d)});
 s.append(times);
 var card=h("div","settings-card");card.append(h("h2","","إعدادات المؤذّن"));
 var bar1=h("div","bar");bar1.style.marginTop="10px";
-var citySel=h("select");CITIES.forEach(function(cc,i){var o=h("option","",cc[0]);o.value=i;if(i===AD.cfg.cityIdx)o.selected=true;citySel.append(o)});
+var citySel=h("select");citySel.setAttribute("aria-label","اختيار المدينة");
+function fillCities(q){citySel.innerHTML="";var shown=0,curShown=false;
+CITIES.forEach(function(cc,i){if(!cityMatch(cc,q))return;shown++;if(i===AD.cfg.cityIdx)curShown=true;
+var o=h("option","",cc[0]);o.value=i;if(i===AD.cfg.cityIdx)o.selected=true;citySel.append(o)});
+if(!curShown&&CITIES[AD.cfg.cityIdx]){var co=h("option","",CITIES[AD.cfg.cityIdx][0]);
+co.value=AD.cfg.cityIdx;co.selected=true;citySel.insertBefore(co,citySel.firstChild)}
+if(!shown){var no=h("option","","لا توجد مدينة مطابقة — جرّب «سكاكا» أو «الجوف»");
+no.value="";no.disabled=true;citySel.append(no)}}
+fillCities("");
+var citySearch=document.createElement("input");citySearch.type="search";
+citySearch.placeholder="مثال: سكاكا أو الجوف";citySearch.setAttribute("aria-label","ابحث عن مدينة");
+citySearch.oninput=function(){fillCities(citySearch.value)};
+var citySearchLab=h("label","","ابحث عن مدينة");citySearchLab.append(citySearch);
 var cityLab=h("label","","المدينة");cityLab.append(citySel);
 var gps=h("button","btn alt","📍 استخدم موقعي الحالي");
 gps.onclick=function(){if(!navigator.geolocation)return toast("جهازك لا يدعم تحديد الموقع");
 navigator.geolocation.getCurrentPosition(function(pos){AD.cfg.lat=pos.coords.latitude;AD.cfg.lon=pos.coords.longitude;saveAD();loadTimes().then(render)},
 function(){toast("تعذّر تحديد موقعك. اختر مدينتك من القائمة")})};
 citySel.onchange=function(){AD.cfg.cityIdx=+citySel.value;delete AD.cfg.lat;delete AD.cfg.lon;AD.cfg.method=CITIES[AD.cfg.cityIdx][3];saveAD();loadTimes().then(render)};
-bar1.append(cityLab,gps);card.append(bar1);
+bar1.append(citySearchLab,cityLab,gps);card.append(bar1);
 var bar2=h("div","bar");
 var voiceSel=h("select");Object.keys(VOICES).forEach(function(k){var o=h("option","",VOICES[k]);o.value=k;if(k===AD.cfg.voice)o.selected=true;voiceSel.append(o)});
 var voiceLab=h("label","","صوت المؤذن");voiceLab.append(voiceSel);
