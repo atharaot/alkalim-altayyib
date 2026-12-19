@@ -1717,7 +1717,7 @@ i.setAttribute("aria-label","اسأل بصائر");b.type="submit";f.append(i,b)
 var chips=h("div","bs-chips");
 ["ما فضل الصبر؟","حديث عن بر الوالدين","أذكار النوم","آية عن التوبة","متى الصلاة القادمة؟","كيف أتوضأ؟"].forEach(function(q){
 var c=h("button","chip",q);c.type="button";c.onclick=function(){ask(q)};chips.append(c)});
-var hist=[],busy=false,lastAsk=0;
+var hist=[],busy=false,lastAsk=0,waitTimer=null;
 var settingsRows=[];
 if(!compact){
 var epRow=h("div","bar");epRow.style.marginBottom="0";
@@ -1851,7 +1851,7 @@ async function askServer(q){
 var url=basairEndpoint();
 if(!url)return null;
 var ctl=window.AbortController?new AbortController():null;
-var timer=ctl?setTimeout(function(){ctl.abort()},45000):null;
+var timer=ctl?setTimeout(function(){ctl.abort()},120000):null;
 try{
 var r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","apikey":SB_KEY,"Authorization":"Bearer "+SB_KEY},
 body:JSON.stringify({question:q,history:hist.slice(-6),hp:""}),
@@ -1863,20 +1863,27 @@ if(r.status===429)return{rateLimited:true};
 return null;
 }catch(e){if(timer)clearTimeout(timer);return null}}
 async function askOwnKey(q,key){
-var r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",{
+var sys="أنت بصائر، مساعد ذكي متخصص في الدين الإسلامي فقط داخل موقع الكلم الطيب. ركّب إجابة كاملة واضحة بنفسك ولا تكتفِ بسرد نتائج أو روابط: ابدأ بالخلاصة ثم الدليل من القرآن والسنة ثم الشرح والفوائد. ابحث في المصادر الموثوقة فقط: الدرر السنية dorar.net، إسلام سؤال وجواب islamqa.info، إسلام ويب islamweb.net، موقع ابن باز binbaz.org.sa، ابن عثيمين ibnothaimeen.net، الألوكة alukah.net، Quran.com، ووثّق كل معلومة بسورة وآية أو مصدر حديث ودرجته أو اسم العالم، ولا تخترع نصوصًا ولا أرقامًا. إن كان السؤال غير ديني فاعتذر بلطف وبيّن تخصصك واقترح بديلًا دينيًا. لا تفتِ في المسائل الدقيقة أو الشخصية بل اعرض الأقوال المعتبرة وأحل لأهل العلم. أجب بالعربية الفصيحة السهلة المنظمة.";
+for(var attempt=0;attempt<2;attempt++){
+var body={model:"gemini-3.5-flash-lite",input:q,system_instruction:sys,store:false,
+generation_config:{max_output_tokens:700}};
+var r=await fetch("https://generativelanguage.googleapis.com/v1/interactions",{
 method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},
-body:JSON.stringify({systemInstruction:{parts:[{text:"أنت بصائر، مساعد ذكي متخصص في الدين الإسلامي فقط داخل موقع الكلم الطيب. ركّب إجابة كاملة واضحة بنفسك ولا تكتفِ بسرد نتائج أو روابط: ابدأ بالخلاصة ثم الدليل من القرآن والسنة ثم الشرح والفوائد. ابحث في المصادر الموثوقة فقط: الدرر السنية dorar.net، إسلام سؤال وجواب islamqa.info، إسلام ويب islamweb.net، موقع ابن باز binbaz.org.sa، ابن عثيمين ibnothaimeen.net، الألوكة alukah.net، Quran.com، ووثّق كل معلومة بسورة وآية أو مصدر حديث ودرجته أو اسم العالم، ولا تخترع نصوصًا ولا أرقامًا. إن كان السؤال غير ديني فاعتذر بلطف وبيّن تخصصك واقترح بديلًا دينيًا. لا تفتِ في المسائل الدقيقة أو الشخصية بل اعرض الأقوال المعتبرة وأحل لأهل العلم. أجب بالعربية الفصيحة السهلة المنظمة."}]},
-contents:[{parts:[{text:q}]}],
-tools:[{google_search:{}}],
-generationConfig:{temperature:0.4,maxOutputTokens:1600}})});
-var j=await r.json();
-var cand=j.candidates&&j.candidates[0];
-var text=cand&&cand.content&&cand.content.parts.map(function(p){return p.text||""}).join("");
-var sources=[],seen={};
-var chunks=(cand&&cand.groundingMetadata&&cand.groundingMetadata.groundingChunks)||[];
-chunks.forEach(function(c){var uri=c&&c.web&&c.web.uri;
-if(uri&&!seen[uri]&&sources.length<6){seen[uri]=1;sources.push({title:(c.web&&c.web.title)||uri,url:uri})}});
-return{text:text,sources:sources}}
+body:JSON.stringify(body)});
+var j=null;try{j=await r.json()}catch(e){}
+if(!r.ok||!j)continue;
+var text="",sources=[],seen={};
+(j.steps||[]).forEach(function(step){
+if(step.type!=="model_output")return;
+(step.content||[]).forEach(function(block){
+if(block.type!=="text")return;
+text+=block.text||"";
+(block.annotations||[]).forEach(function(ann){
+if(ann.type==="url_citation"&&ann.url&&!seen[ann.url]&&sources.length<6){
+seen[ann.url]=1;sources.push({title:ann.title||ann.url,url:ann.url})}})})});
+if(!text&&j.output_text)text=j.output_text;
+if(text)return{text:text,sources:sources}}
+return{text:"",sources:[]}}
 async function ask(q){q=String(q||"").trim();if(!q||busy)return;
 if(Date.now()-lastAsk<1200){toast("انتظر لحظة ثم اسأل مرة أخرى");return}
 lastAsk=Date.now();busy=true;b.disabled=true;i.value="";
@@ -1888,7 +1895,11 @@ if(!AD.tm)await loadTimes();
 if(AD.tm){var nx=nextPrayerInfo();
 addMsg("bot","مواقيت الصلاة اليوم:\n"+PN.map(function(p){return p[1]+" "+to12(AD.tm[p[0]])}).join(" · ")+
 (nx?"\n\nالصلاة القادمة: "+nx.name+" بعد "+fmtCountdown(nx.at-new Date())+".":""));return}}
-var wait=addMsg("bot","أبحث لك في المصادر الموثوقة...");
+var wait=addMsg("bot","أبحث لك في المصادر الموثوقة وأركّب الإجابة... قد يستغرق الرد حتى دقيقة، انتظر قليلًا ⏳");
+var waitStart=Date.now();
+waitTimer=setInterval(function(){var sec=Math.round((Date.now()-waitStart)/1000);
+wait.textContent="أبحث لك في المصادر الموثوقة وأركّب الإجابة... مرّت "+sec.toLocaleString("ar-EG")+" ثانية (قد يستغرق الرد حتى دقيقة) ⏳";
+log.scrollTop=log.scrollHeight},1000);
 var server=await askServer(q);
 if(server&&server.answer){
 renderAnswer(wait,server.answer,server.sources);
@@ -1906,7 +1917,7 @@ hist.push({role:"user",content:q},{role:"assistant",content:String(own.text).sli
 if(await fallbackAnswer(q,wait,serverNote)){
 hist.push({role:"user",content:q});return}
 wait.textContent="أنا بصائر، متخصص في الدين فقط. "+serverNote+"\n\nجرّب سؤالًا عن آية أو حديث أو ذكر أو مسألة فقهية وسأبحث لك فورًا في القرآن والتفسير وكتب الحديث ومحتوى الموقع.";
-}finally{busy=false;b.disabled=false;log.scrollTop=log.scrollHeight}}
+}finally{if(waitTimer){clearInterval(waitTimer);waitTimer=null}busy=false;b.disabled=false;log.scrollTop=log.scrollHeight}}
 f.onsubmit=function(ev){ev.preventDefault();ask(i.value)};
 wrap.append(head);
 settingsRows.forEach(function(r){wrap.append(r)});
