@@ -1,11 +1,14 @@
-// بصائر — Supabase Edge Function (Deno)
+// بصائر — Supabase Edge Function (Deno) — الإصدار 3
 // تحمل مفتاح Gemini كسر خادمي (GEMINI_API_KEY) حتى يعمل بصائر لكل الزوار
 // دون أن يظهر المفتاح في الموقع أو ZIP أو متصفح أي زائر.
+// تستدعي Gemini Interactions API الحالي (POST /v1/interactions)؛
+// الواجهة القديمة generateContent لم تعد تعمل مع النماذج الحديثة.
 // النشر وخطوات الإعداد: انظر BASAIR_SERVER_AR.md
 //
 // الأسرار والإعدادات (Supabase Secrets):
 //   GEMINI_API_KEY   (إلزامي) مفتاح Gemini من Google AI Studio
-//   GEMINI_MODEL     (اختياري) الافتراضي gemini-2.5-flash
+//   GEMINI_MODEL     (اختياري) الافتراضي gemini-3.6-flash
+//                    (والبديل التلقائي عند التعذر gemini-3.5-flash-lite)
 //   ALLOWED_ORIGINS  (اختياري) نطاقات موقعك مفصولة بفواصل، مثال:
 //                    https://example.com,https://www.example.com
 //   RATE_PER_MINUTE  (اختياري) حد الطلبات لكل زائر في الدقيقة، الافتراضي 8
@@ -225,45 +228,72 @@ async function gatherGrounds(question: string): Promise<Ground[]> {
 
 interface HistoryTurn { role: string; content: string }
 
+interface GeminiAttempt { useSearch: boolean; fullConfig: boolean }
+
+/** استدعاء Gemini Interactions API الحالي (v1) بمفتاح الخادم فقط. */
 async function callGemini(
   apiKey: string,
   model: string,
   question: string,
   history: HistoryTurn[],
-  useSearch: boolean,
+  attempt: GeminiAttempt,
   groundsContext: string,
 ): Promise<Response> {
   const fullQuestion = groundsContext
     ? question + "\n\nمصادر موثوقة مرقمة جُمعت لك من القرآن وتفسيره وكتب الحديث ومحتوى موقع الكلم الطيب (ركّب إجابتك منها واذكر رقم المصدر [n] بعد كل معلومة):\n" + groundsContext
     : question;
-  const contents = [
+  const input = [
     ...history.map((t) => ({
-      role: t.role === "assistant" ? "model" : "user",
-      parts: [{ text: t.content }],
+      type: t.role === "assistant" ? "model_output" : "user_input",
+      content: [{ type: "text", text: t.content }],
     })),
-    { role: "user", parts: [{ text: fullQuestion }] },
+    { type: "user_input", content: [{ type: "text", text: fullQuestion }] },
   ];
   const body: Record<string, unknown> = {
-    systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-    contents,
-    generationConfig: { temperature: 0.4, maxOutputTokens: 1600 },
+    model,
+    input,
+    system_instruction: SYSTEM_PROMPT,
+    // لا نخزن المحادثة على خادم جوجل؛ التاريخ يصل مع كل طلب من الموقع.
+    store: false,
+    generation_config: attempt.fullConfig
+      ? { max_output_tokens: 1600, thinking_level: "medium" }
+      : { max_output_tokens: 1600 },
   };
-  if (useSearch) body.tools = [{ google_search: {} }];
+  if (attempt.useSearch) body.tools = [{ type: "google_search" }];
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 40_000);
   try {
-    return await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify(body),
-        signal: ctl.signal,
-      },
-    );
+    return await fetch("https://generativelanguage.googleapis.com/v1/interactions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify(body),
+      signal: ctl.signal,
+    });
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** نص الإجابة وروابط بحث جوجل من خطوات model_output في رد Interactions. */
+function parseInteraction(data: any): { text: string; citations: Array<{ title: string; url: string }> } {
+  const citations: Array<{ title: string; url: string }> = [];
+  const seen = new Set<string>();
+  let text = "";
+  for (const step of Array.isArray(data?.steps) ? data.steps : []) {
+    if (step?.type !== "model_output") continue;
+    for (const block of Array.isArray(step.content) ? step.content : []) {
+      if (block?.type !== "text") continue;
+      text += String(block.text || "");
+      for (const ann of Array.isArray(block.annotations) ? block.annotations : []) {
+        const url = typeof ann?.url === "string" ? ann.url : "";
+        if (ann?.type !== "url_citation" || !url || seen.has(url)) continue;
+        seen.add(url);
+        citations.push({ title: String(ann.title || url), url });
+      }
+    }
+  }
+  if (!text.trim() && typeof data?.output_text === "string") text = data.output_text;
+  return { text: text.trim(), citations };
 }
 
 Deno.serve(async (req: Request) => {
@@ -276,8 +306,10 @@ Deno.serve(async (req: Request) => {
     return json(req, 403, { error: "origin_not_allowed", message: "هذا النطاق غير مسموح له باستخدام بصائر." });
   }
   const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
+  const primaryModel = (Deno.env.get("GEMINI_MODEL") || "gemini-3.6-flash")
+    .trim().replace(/^models\//, "");
   if (req.method === "GET") {
-    return json(req, 200, { ok: true, service: "basair", version: 2, configured: apiKey.length > 0, sources: ["القرآن والتفسير الميسر والجلالين", "الأربعون النووية والقدسية", "محتوى موقع الكلم الطيب", "بحث موثوق: الدرر السنية وإسلام سؤال وجواب وإسلام ويب وابن باز وابن عثيمين والألوكة"] });
+    return json(req, 200, { ok: true, service: "basair", version: 3, configured: apiKey.length > 0, model: primaryModel, api: "gemini-interactions-v1", sources: ["القرآن والتفسير الميسر والجلالين", "الأربعون النووية والقدسية", "محتوى موقع الكلم الطيب", "بحث موثوق: الدرر السنية وإسلام سؤال وجواب وإسلام ويب وابن باز وابن عثيمين والألوكة"] });
   }
   if (req.method !== "POST") {
     return json(req, 405, { error: "method_not_allowed", message: "استخدم POST." });
@@ -323,9 +355,8 @@ Deno.serve(async (req: Request) => {
         }))
     : [];
 
-  const primaryModel = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash";
-  const models = [primaryModel, "gemini-2.0-flash"].filter(
-    (m, i, arr) => arr.indexOf(m) === i,
+  const models = [primaryModel, "gemini-3.6-flash", "gemini-3.5-flash-lite"].filter(
+    (m, i, arr) => m && arr.indexOf(m) === i,
   );
 
   const grounds = await gatherGrounds(question);
@@ -334,40 +365,46 @@ Deno.serve(async (req: Request) => {
     .map((g, i) => "[" + (i + 1) + "] (" + (kindAr[g.kind] || g.kind) + ") " + g.title + "\n" + g.text)
     .join("\n\n");
 
+  // محاولات متدرجة لكل نموذج: ببحث جوجل، ثم بدونه إن لم يتح للمفتاح،
+  // ثم بإعدادات توليد دنيا إن رفض النموذج مستوى التفكير المطلوب.
+  const attempts: GeminiAttempt[] = [
+    { useSearch: true, fullConfig: true },
+    { useSearch: false, fullConfig: true },
+    { useSearch: false, fullConfig: false },
+  ];
   let lastStatus = 0;
+  let lastUpstreamMessage = "";
   for (const model of models) {
-    for (const useSearch of [true, false]) {
+    for (const attempt of attempts) {
       let res: Response;
       try {
-        res = await callGemini(apiKey, model, question, history, useSearch, groundsContext);
+        res = await callGemini(apiKey, model, question, history, attempt, groundsContext);
       } catch {
         lastStatus = 504;
         continue;
       }
       lastStatus = res.status;
       if (!res.ok) {
-        // بحث جوجل غير متاح لهذا النموذج/المفتاح: جرّب بدونه، ثم النموذج البديل
-        if (useSearch && (res.status === 400 || res.status === 403)) continue;
+        const errData = await res.json().catch(() => null);
+        const upstream = errData?.error?.message || errData?.message || "";
+        if (typeof upstream === "string" && upstream) {
+          lastUpstreamMessage = upstream.replace(/\s+/g, " ").slice(0, 240);
+        }
+        // حد الحصة يخص هذا النموذج: انتقل للنموذج البديل مباشرة.
+        if (res.status === 429) break;
+        // بحث/إعدادات غير متاحة: جرّب المحاولة الأبسط التالية.
+        if (res.status === 400 || res.status === 403 || res.status === 404) continue;
         break;
       }
       const data = await res.json().catch(() => null);
-      const candidate = data?.candidates?.[0];
-      const text = (candidate?.content?.parts || [])
-        .map((p: { text?: string }) => p.text || "")
-        .join("")
-        .trim();
+      const { text, citations } = parseInteraction(data);
       if (!text) continue;
-      const chunks = candidate?.groundingMetadata?.groundingChunks || [];
-      const seen = new Set<string>();
       // مصادر مرقمة أولًا بنفس ترتيب التوثيق [n] في الإجابة، ثم روابط بحث جوجل
       const sources: Array<{ title: string; url: string }> =
         grounds.map((g) => ({ title: g.title, url: g.url }));
-      for (const chunk of chunks) {
-        const uri = chunk?.web?.uri;
-        if (!uri || seen.has(uri)) continue;
-        seen.add(uri);
-        sources.push({ title: chunk.web.title || uri, url: uri });
+      for (const citation of citations) {
         if (sources.length >= 12) break;
+        if (!sources.some((src) => src.url === citation.url)) sources.push(citation);
       }
       const marker = "[خارج-النطاق]";
       const inScope = !text.startsWith(marker);
@@ -387,6 +424,8 @@ Deno.serve(async (req: Request) => {
   }
   return json(req, 502, {
     error: "upstream_error",
+    upstream_status: lastStatus,
+    upstream_message: lastUpstreamMessage,
     message: "تعذّرت إجابة بصائر الآن. حاول مرة أخرى بعد قليل.",
   });
 });
