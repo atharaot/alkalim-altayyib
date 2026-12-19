@@ -2076,7 +2076,19 @@ if(st.pos>=cap)break;
 var r=words[ri]||"",k=nk(r);
 if(!k)continue;
 var fresh=st.st.every(function(x){return x===0||x===4});
-if(fresh&&q.given>0&&st.cuePtr<q.given){
+if(fresh&&q.given>0){
+if(st.cuePtr>=q.given){
+if(W[0]&&wmatch(k,W[0].k)){
+var ansFirst2=W[q.given];
+if(ansFirst2&&wmatch(k,ansFirst2.k)){
+var runGiven2=0,runAns2=0;
+while(ri+runGiven2<words.length&&runGiven2<q.given&&
+wmatch(nk(words[ri+runGiven2]||""),W[runGiven2]?W[runGiven2].k:""))runGiven2++;
+while(ri+runAns2<words.length&&q.given+runAns2<cap&&
+wmatch(nk(words[ri+runAns2]||""),W[q.given+runAns2]?W[q.given+runAns2].k:""))runAns2++;
+if(runGiven2>runAns2){st.cuePtr=runGiven2;ri+=runGiven2-1;continue}
+}else{st.cuePtr=1;continue}}
+}else{
 var gw=W[st.cuePtr];
 if(gw&&wmatch(k,gw.k)){
 var ansFirst=W[q.given];
@@ -2088,7 +2100,7 @@ while(ri+runAns<words.length&&q.given+runAns<cap&&
 wmatch(nk(words[ri+runAns]||""),W[q.given+runAns]?W[q.given+runAns].k:""))runAns++;
 if(runGiven>runAns){st.cuePtr=runGiven;ri+=runGiven-1;continue}
 }else{st.cuePtr++;continue}}
-if(st.cuePtr>0&&W[0]&&wmatch(k,W[0].k)){st.cuePtr=1;continue}}
+if(st.cuePtr>0&&W[0]&&wmatch(k,W[0].k)){st.cuePtr=1;continue}}}
 if(fresh&&QZ_PREAMBLE[k]){
 var matchesUpcoming=false;
 for(var d3=0;d3<=3&&st.pos+d3<cap;d3++){
@@ -2102,21 +2114,33 @@ var er2=st.rep+1<st.pos?W[st.rep+1]:null;
 if(er2&&wmatch(k,er2.k)){st.rep+=2;st.repMiss=0;if(st.rep>=st.pos)st.rep=-1;continue}
 if(matchAhead(k,ri))st.rep=-1;
 else{st.repMiss++;if(st.repMiss<2)continue;st.rep=-1;st.repMiss=0}}
+var prevW=W[st.pos-1];
+if(prevW&&k===prevW.k){
+var exactAhead=false;
+for(var d5=0;d5<=3&&st.pos+d5<cap;d5++)
+if(W[st.pos+d5]&&W[st.pos+d5].k===k){exactAhead=true;break}
+if(!exactAhead){st.miss=0;continue}}
 var m=matchAhead(k,ri);
 if(m){ri+=m.used-1;
 for(var dd=0;dd<m.f;dd++){st.st[st.pos+dd]=2;st.hd[st.pos+dd]=""}
 for(var x=0;x<m.span;x++)st.st[st.pos+m.f+x]=1;
 st.pos+=m.f+m.span;st.miss=0;st.rep=-1;continue}
-if(st.pos>q.given){
-var bestJ=-1,bestRun=0,from=Math.max(q.given,st.pos-80);
+{
+var bestJ=-1,bestRun=0,from=Math.max(0,st.pos-80);
 for(var jj=st.pos-1;jj>=from;jj--){
 var wj=W[jj];
 if(!wj||!wmatch(k,wj.k))continue;
 var run=0;
 while(ri+run<words.length&&jj+run<cap&&
 wmatch(nk(words[ri+run]||""),W[jj+run]?W[jj+run].k:""))run++;
-if(run>bestRun||(run===bestRun&&run>=2&&jj>bestJ)){bestRun=run;bestJ=jj}}
-var tentative=bestJ>=0&&bestRun===1&&ri===words.length-1&&st.pos-bestJ<=10&&k.length>=3;
+var better=run>bestRun||(run===bestRun&&run>=1&&bestJ>=0&&
+((!!wj.first&&!(W[bestJ]&&W[bestJ].first))||
+(!!wj.first===!!(W[bestJ]&&W[bestJ].first)&&jj>bestJ)));
+if(better){bestRun=run;bestJ=jj}}
+var dist=bestJ>=0?st.pos-bestJ:999;
+var tentative=bestJ>=0&&bestRun===1&&ri===words.length-1&&
+((dist<=10&&(k.length>=3||dist<=8))||
+(!!(W[bestJ]&&W[bestJ].first)&&dist<=24));
 if(bestJ>=0&&(bestRun>=2||tentative)){
 st.rep=bestJ+1;st.repMiss=0;st.miss=0;
 if(st.rep>=st.pos)st.rep=-1;
@@ -2414,8 +2438,8 @@ hesTone();
 try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}}},1000);
 cancelAuto();
 drawQuiz(cfg.mode==="voice"?
-"أعطيناك آية أو نصفها ظاهرة بالذهبي: أكمل من بعدها من حفظك، وكل كلمة صحيحة ستظهر خضراء والخطأ بالأحمر.":
-"أعطيناك آية أو نصفها ظاهرة بالذهبي: اكتب إكمالك من حفظك ثم اضغط «تحقق»، وكل كلمة صحيحة ستظهر خضراء والخطأ بالأحمر.");
+"أعطيناك آية أو نصفها ظاهرة بالذهبي: أكمل من بعدها من حفظك، وكل كلمة صحيحة ستظهر خضراء والخطأ بالأحمر. وإن أعدت الآية بصوتك مرة أخرى ثم أكملت فلن تُحسب خطأً.":
+"أعطيناك آية أو نصفها ظاهرة بالذهبي: اكتب إكمالك من حفظك ثم اضغط «تحقق»، وكل كلمة صحيحة ستظهر خضراء والخطأ بالأحمر. وإن كتبت الآية مرة أخرى ثم أكملت فلن تُحسب خطأً.");
 if(cfg.mode==="voice")setTimeout(function(){startRec()},350)}
 /* ===== شاشة الاختبار ===== */
 function curQ(){return questions[qIdx]}
