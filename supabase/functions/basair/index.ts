@@ -1,4 +1,4 @@
-// بصائر — Supabase Edge Function (Deno) — الإصدار 4
+// بصائر — Supabase Edge Function (Deno) — الإصدار 5
 // تحمل مفتاح Gemini كسر خادمي (GEMINI_API_KEY) حتى يعمل بصائر لكل الزوار
 // دون أن يظهر المفتاح في الموقع أو ZIP أو متصفح أي زائر.
 // تستدعي Gemini Interactions API الحالي (POST /v1/interactions)؛
@@ -10,9 +10,11 @@
 //   GEMINI_MODEL     (اختياري) نموذج يُجرَّب أولًا إن ضُبط؛ وبدونه تبدأ
 //                    السلسلة بـ gemini-3.5-flash-lite (حصته المجانية أعلى)
 //                    ثم gemini-3.6-flash بديلًا تلقائيًا.
-//                    عند أي خطأ في محاولة بحث جوجل (ومنها 429 حد الحصة)
-//                    تسقط الدالة لمحاولة بلا بحث بنفس النموذج، ثم للنموذج
-//                    التالي، فلا يضيع الرد بسبب البحث وحده.
+//   ENABLE_SEARCH    (اختياري) بحث جوجل المدمج متوقف افتراضيًا: حصته
+//                    المجانية صفر، وكانت محاولته أولًا تؤخر كل رد عشرات
+//                    الثواني قبل السقوط لبلا بحث. فعّله فقط بوضع القيمة 1
+//                    إن صارت لبحث جوجل حصة على مفتاحك؛ وحينها أي خطأ في
+//                    محاولة البحث يسقط لمحاولة بلا بحث بنفس النموذج.
 //   ALLOWED_ORIGINS  (اختياري) نطاقات موقعك مفصولة بفواصل، مثال:
 //                    https://example.com,https://www.example.com
 //   RATE_PER_MINUTE  (اختياري) حد الطلبات لكل زائر في الدقيقة، الافتراضي 8
@@ -87,7 +89,7 @@ function rateLimited(req: Request): boolean {
 // ---------- جمع المصادر الموثوقة قبل الإجابة ----------
 // محتوى موقع الكلم الطيب من قاعدة بياناته + القرآن مع التفسير الميسر
 // والجلالين + كتب حديث موثقة (الأربعون النووية والقدسية)، تُرقَّم وتُرفق
-// بالسؤال ليُركّب Gemini إجابة موثقة بها، مع بحث جوجل في مواقع العلماء.
+// بالسؤال ليُركّب Gemini إجابة موثقة بها سريعًا دون انتظار بحث جوجل.
 const STOP = new Set(["ما","هل","عن","في","من","كيف","متي","اريد","عايز","حديث","ايه","قران","فضل","حكم","شرح","اذكر","اخبرني","قل","لي","هو","هي","ان","علي","الي","عند","بعد","قبل","بين","غير","كل","اي","ذلك","هذا","هذه","التي","الذي","كان","مع","او","لماذا","ماذا","عنه","فيه","به","لها","له"]);
 function normAr(s: string): string {
   return String(s || "")
@@ -100,7 +102,7 @@ function tokensOf(q: string): string[] {
   return normAr(q).split(" ").filter((w) => w.length > 2 && !STOP.has(w));
 }
 interface Ground { title: string; url: string; kind: string; text: string }
-async function fetchJsonT(url: string, ms = 10000, headers: Record<string, string> = {}): Promise<any> {
+async function fetchJsonT(url: string, ms = 7000, headers: Record<string, string> = {}): Promise<any> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
   try {
@@ -117,7 +119,7 @@ async function siteGrounds(tokens: string[]): Promise<Ground[]> {
     const ors = tokens.slice(0, 4).map((t) => "search_text.ilike.*" + encodeURIComponent(t) + "*").join(",");
     const url = base + "/rest/v1/content?select=type,title,body,source,grade,category" +
       "&status=eq.published&or=(" + ors + ")&limit=30";
-    const rows = await fetchJsonT(url, 10000, { apikey: anon, authorization: "Bearer " + anon });
+    const rows = await fetchJsonT(url, 7000, { apikey: anon, authorization: "Bearer " + anon });
     if (!Array.isArray(rows)) return [];
     const typeAr: Record<string, string> = { hadith: "حديث", sunnah: "سنة", science: "علوم شرعية", azkar: "أذكار", article: "مقالات", quran: "قرآن", tafsir: "تفسير" };
     return rows.map((r: any) => {
@@ -130,11 +132,11 @@ async function siteGrounds(tokens: string[]): Promise<Ground[]> {
       }
       return { r, score };
     }).filter((x: any) => x.score >= 3)
-      .sort((a: any, b: any) => b.score - a.score).slice(0, 3)
+      .sort((a: any, b: any) => b.score - a.score).slice(0, 2)
       .map(({ r }: any) => ({
         kind: "site", url: "#" + (r.type || "hadith"),
         title: String(r.title || "") + " — من قسم " + (typeAr[r.type] || r.type) + " بموقع الكلم الطيب",
-        text: String(r.body || "").slice(0, 400) +
+        text: String(r.body || "").slice(0, 300) +
           (r.source ? "\nالمصدر: " + r.source : "") + (r.grade ? " — الدرجة: " + r.grade : ""),
       }));
   } catch { return []; }
@@ -157,8 +159,8 @@ async function quranGrounds(q: string, tokens: string[]): Promise<Ground[]> {
         out.push({
           kind: "quran", url: "#mushaf",
           title: name + "، الآية " + ref.ayah + " مع التفسير الميسر والجلالين",
-          text: "﴿" + d[0].text + "﴾\nالتفسير الميسر: " + String(d[1]?.text || "").slice(0, 500) +
-            "\nتفسير الجلالين: " + String(d[2]?.text || "").slice(0, 400),
+          text: "﴿" + d[0].text + "﴾\nالتفسير الميسر: " + String(d[1]?.text || "").slice(0, 400) +
+            "\nتفسير الجلالين: " + String(d[2]?.text || "").slice(0, 300),
         });
       }
       return out;
@@ -188,7 +190,7 @@ async function quranGrounds(q: string, tokens: string[]): Promise<Ground[]> {
       try {
         const t = await fetchJsonT(API + "/ayah/" + first.surah.number + ":" + first.numberInSurah + "/ar.muyassar");
         if (t?.data?.text) {
-          out[0].text += "\nالتفسير الميسر: " + String(t.data.text).slice(0, 400);
+          out[0].text += "\nالتفسير الميسر: " + String(t.data.text).slice(0, 300);
           out[0].title += " مع التفسير الميسر";
         }
       } catch { /* اختياري */ }
@@ -202,7 +204,7 @@ function hadithBooks() {
   hadithCache = Promise.all(
     [["ara-nawawi", "الأربعون النووية"], ["ara-qudsi", "الأربعون القدسية"]].map(async ([id, name]) => {
       try {
-        const j = await fetchJsonT("https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/" + id + ".min.json", 15000);
+        const j = await fetchJsonT("https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/" + id + ".min.json", 10000);
         return (j?.hadiths || []).map((h: any) => ({ book: name, num: h.hadithnumber, text: String(h.text || ""), norm: normAr(h.text || "") }));
       } catch { return []; }
     }),
@@ -219,7 +221,7 @@ async function hadithGrounds(tokens: string[]): Promise<Ground[]> {
       return { h, score, longest };
     }).filter((x) => x.score >= 2 || (x.score === 1 && x.longest >= 5))
       .sort((a, b) => b.score - a.score).slice(0, 2)
-      .map(({ h }) => ({ kind: "hadith", url: "#hadith", title: h.book + " — حديث رقم " + h.num, text: h.text.slice(0, 450) }));
+      .map(({ h }) => ({ kind: "hadith", url: "#hadith", title: h.book + " — حديث رقم " + h.num, text: h.text.slice(0, 350) }));
   } catch { return []; }
 }
 async function gatherGrounds(question: string): Promise<Ground[]> {
@@ -260,12 +262,12 @@ async function callGemini(
     // لا نخزن المحادثة على خادم جوجل؛ التاريخ يصل مع كل طلب من الموقع.
     store: false,
     generation_config: attempt.fullConfig
-      ? { max_output_tokens: 900, thinking_level: "low" }
-      : { max_output_tokens: 900 },
+      ? { max_output_tokens: 700, thinking_level: "minimal" }
+      : { max_output_tokens: 700 },
   };
   if (attempt.useSearch) body.tools = [{ type: "google_search" }];
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 30_000);
+  const timer = setTimeout(() => ctl.abort(), 45_000);
   try {
     return await fetch("https://generativelanguage.googleapis.com/v1/interactions", {
       method: "POST",
@@ -316,8 +318,11 @@ Deno.serve(async (req: Request) => {
   const modelChain = [configuredModel, "gemini-3.5-flash-lite", "gemini-3.6-flash"]
     .filter((m, i, arr) => m && arr.indexOf(m) === i);
   const primaryModel = modelChain[0];
+  // بحث جوجل متوقف افتراضيًا (حصة مجانية صفر وبطء شديد قبل الفشل)؛
+  // يُفعَّل فقط بسر ENABLE_SEARCH=1 إن توفرت له حصة على المفتاح.
+  const searchEnabled = (Deno.env.get("ENABLE_SEARCH") || "").trim() === "1";
   if (req.method === "GET") {
-    return json(req, 200, { ok: true, service: "basair", version: 4, configured: apiKey.length > 0, model: primaryModel, models: modelChain, api: "gemini-interactions-v1", sources: ["القرآن والتفسير الميسر والجلالين", "الأربعون النووية والقدسية", "محتوى موقع الكلم الطيب", "بحث موثوق: الدرر السنية وإسلام سؤال وجواب وإسلام ويب وابن باز وابن عثيمين والألوكة"] });
+    return json(req, 200, { ok: true, service: "basair", version: 5, configured: apiKey.length > 0, model: primaryModel, models: modelChain, search: searchEnabled, api: "gemini-interactions-v1", sources: ["القرآن والتفسير الميسر والجلالين", "الأربعون النووية والقدسية", "محتوى موقع الكلم الطيب"] });
   }
   if (req.method !== "POST") {
     return json(req, 405, { error: "method_not_allowed", message: "استخدم POST." });
@@ -359,7 +364,7 @@ Deno.serve(async (req: Request) => {
         .slice(-4)
         .map((t) => ({
           role: t.role === "assistant" ? "assistant" : "user",
-          content: String(t.content).slice(0, 500),
+          content: String(t.content).slice(0, 400),
         }))
     : [];
 
@@ -371,14 +376,20 @@ Deno.serve(async (req: Request) => {
     .map((g, i) => "[" + (i + 1) + "] (" + (kindAr[g.kind] || g.kind) + ") " + g.title + "\n" + g.text)
     .join("\n\n");
 
-  // محاولات متدرجة لكل نموذج: ببحث جوجل، ثم بدونه عند أي خطأ في محاولة
-  // البحث (ومنها 429 حد الحصة، فبحث جوجل حصته أضيق من التوليد نفسه)،
-  // ثم بإعدادات توليد دنيا، وبعدها فقط النموذج التالي في السلسلة.
-  const attempts: GeminiAttempt[] = [
-    { useSearch: true, fullConfig: true },
-    { useSearch: false, fullConfig: true },
-    { useSearch: false, fullConfig: false },
-  ];
+  // محاولات متدرجة لكل نموذج: بلا بحث جوجل مباشرة (افتراضيًا، لأن حصته
+  // المجانية صفر وكانت محاولته تؤخر الرد 70-90 ثانية)، ثم بإعدادات توليد
+  // دنيا، وبعدها فقط النموذج التالي. محاولة البحث لا تُجرَّب إلا بسر
+  // ENABLE_SEARCH=1، وحينها أي خطأ فيها يسقط لبلا بحث بنفس النموذج.
+  const attempts: GeminiAttempt[] = searchEnabled
+    ? [
+        { useSearch: true, fullConfig: true },
+        { useSearch: false, fullConfig: true },
+        { useSearch: false, fullConfig: false },
+      ]
+    : [
+        { useSearch: false, fullConfig: true },
+        { useSearch: false, fullConfig: false },
+      ];
   let lastStatus = 0;
   let lastUpstreamMessage = "";
   for (const model of models) {
@@ -413,7 +424,7 @@ Deno.serve(async (req: Request) => {
       const sources: Array<{ title: string; url: string }> =
         grounds.map((g) => ({ title: g.title, url: g.url }));
       for (const citation of citations) {
-        if (sources.length >= 12) break;
+        if (sources.length >= 8) break;
         if (!sources.some((src) => src.url === citation.url)) sources.push(citation);
       }
       const marker = "[خارج-النطاق]";
