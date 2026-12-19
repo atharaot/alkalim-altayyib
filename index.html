@@ -536,6 +536,44 @@ header nav.open{display:flex}header nav a{padding:10px 12px}}
 @media(max-width:560px){
 .qz-wrap{padding:20px 14px 18px;border-radius:20px}
 .qz-wrap .qz-text{padding:22px 16px}}
+
+/* ===== الاختبارات: حجم ثابت هادئ بلا اهتزاز ولا قفز ===== */
+.qz-wrap{max-width:880px;margin-inline:auto;overflow-anchor:none}
+.qz-hero h2{font-size:36px}
+.qz-demo .d-txt{font-size:24px;line-height:2}
+.qz-demo .d-word{animation:none;opacity:1}
+.qz-text{font-size:30px;line-height:2.25}
+.qz-stage,.qz-done-banner{animation:qzFade .25s ease both}
+.qz-segs i{transition:none}
+.qz-segs i.cur{animation:none}
+.qz-wrap .tw{transition:background .15s,color .15s}
+.qz-wrap .tw.ok,.qz-wrap .tw.bad,.qz-wrap .tw.pop,.qz-wrap .tw.skipped{animation:none}
+.qz-wrap .tw.cur{animation:none;box-shadow:0 0 0 3px rgba(212,167,58,.25)}
+.qz-wrap .tw.hes{animation:none;box-shadow:0 0 0 4px rgba(217,138,43,.35)}
+.qz-wrap .tw.hid{color:transparent!important;background:rgba(212,167,58,.10);border-bottom:3px dotted rgba(212,167,58,.65);text-shadow:none}
+.qz-wrap .tas-wave i{animation:none;height:55%}
+.qz-wrap .tas-wave i:nth-child(3n){height:92%}
+.qz-wrap .tas-wave i:nth-child(3n+1){height:34%}
+.qz-wrap .tas-mic-ring{display:none}
+.qz-spark{display:none}
+.qz-head-nums .chip{font-variant-numeric:tabular-nums}
+.qz-wrap .tas-stat{min-height:56px;display:flex;align-items:center}
+.qz-heard{min-height:50px;max-height:50px;overflow:hidden}
+.qz-heard .dim{opacity:.65}
+.qz-qmeta{min-height:30px}
+.qz-skel{padding:34px 8px 26px;text-align:center}
+.qz-skel .sk-t{font:700 28px Amiri,serif;color:#fbf1cf;margin:0 0 6px}
+.qz-skel .sk-s{color:#d8cfb2;font-size:15px;margin:0 0 22px}
+.qz-skel .sk-bar{height:16px;border-radius:99px;background:rgba(255,252,240,.13);margin:12px auto;max-width:560px}
+.qz-skel .sk-bar.w2{max-width:440px}.qz-skel .sk-bar.w3{max-width:320px}
+@media(max-width:560px){
+.qz-hero h2{font-size:30px}
+.qz-text{font-size:25px;line-height:2.2}
+.qz-demo .d-txt{font-size:21px}
+.qz-wrap .tas-stat{min-height:64px}}
+@media (prefers-reduced-motion: reduce){
+.qz-stage,.qz-done-banner{animation:none}
+.qz-countbar i{animation:none}}
 </style></head><body>
 <div class="topline"><div class="wrap top-in"><span>﴿ وَقُل رَّبِّ زِدْنِي عِلْمًا ﴾</span><span>مساحة للعلم النافع والكلمة الطيبة</span></div></div>
 <header><div class="wrap nav">
@@ -1928,27 +1966,24 @@ return n}
 function qzFetchSurah(surah){
 var key=surah+":"+M.rec;
 if(QZ.surahCache[key])return Promise.resolve(QZ.surahCache[key]);
-return fetch(API+"/surah/"+surah+"/editions/quran-uthmani,"+M.rec)
+try{var saved=JSON.parse(localStorage["alkQzSurah:"+key]||"null");
+if(saved&&saved.length){QZ.surahCache[key]=saved;return Promise.resolve(saved)}}catch(e){}
+// طبعة واحدة فقط ورابط الصوت من رقم الآية العام: نصف الحجم وسرعة مضاعفة
+return fetch(API+"/surah/"+surah+"/quran-uthmani")
 .then(function(r){return r.json()}).then(function(j){
-var eds=j.data||[],uth=null,aud=null;
-eds.forEach(function(e){
-if(e.edition&&e.edition.identifier==="quran-uthmani")uth=e;
-if(e.edition&&e.edition.identifier===M.rec)aud=e});
-if(!uth)uth=eds[0];
-if(!uth)throw new Error("surah");
-var ayahs=uth.ayahs.map(function(a,i){return{
+var uth=j.data;
+if(!uth||!uth.ayahs)throw new Error("surah");
+var ayahs=uth.ayahs.map(function(a){return{
 surah:surah,surahName:uth.name.replace(/^سُورَةُ\s*/,""),
 numberInSurah:a.numberInSurah,text:a.text,
-audio:aud&&aud.ayahs[i]?aud.ayahs[i].audio||"":"",
+audio:"https://cdn.islamic.network/quran/audio/128/"+M.rec+"/"+a.number+".mp3",
 juz:a.juz,page:a.page,hizbQuarter:a.hizbQuarter}});
-QZ.surahCache[key]=ayahs;return ayahs})}
+QZ.surahCache[key]=ayahs;
+try{localStorage["alkQzSurah:"+key]=JSON.stringify(ayahs)}catch(e){}
+return ayahs})}
 async function qzFetchRange(from,to){
 var nums=[];for(var s=from.surah;s<=to.surah;s++)nums.push(s);
-var per=new Array(nums.length);
-for(var i=0;i<nums.length;i+=8){
-var batch=nums.slice(i,i+8);
-var results=await Promise.all(batch.map(qzFetchSurah));
-results.forEach(function(r,j){per[i+j]=r})}
+var per=await Promise.all(nums.map(qzFetchSurah));
 var out=[];
 per.forEach(function(list){(list||[]).forEach(function(a){
 if((a.surah>from.surah||a.numberInSurah>=from.ayah)&&
@@ -2115,8 +2150,10 @@ return q.givenKind==="ayah"?
 async function quizPage(v){
 var s=h("section");v.append(s);
 var box=h("div","qz-wrap");s.append(box);
-await loadSurahs();
-var meta=await qzLoadMeta();
+// الإعداد يظهر فورًا؛ المراجع وقائمة السور تُحمّل في الخلفية
+var meta=QZ.meta||null;
+try{var cm=JSON.parse(localStorage.alkMetaRefs||"null");
+if(cm&&cm.juzs&&cm.pages)meta=cm}catch(e){}
 var cfg={kind:"juz",fromSurah:78,toSurah:114,fromAyah:1,toAyah:6,
 juzFrom:30,juzTo:30,hizbFrom:59,hizbTo:60,pageFrom:582,pageTo:604,
 lenType:"ayahs",lenVal:3,count:5,mode:"voice",givenStyle:"mix",showRef:true};
@@ -2168,15 +2205,25 @@ ok+=sc.ok;bad+=sc.bad;hint+=sc.hint;skipped+=sc.skipped});
 var total=ok+bad+hint+skipped;
 return{ok:ok,bad:bad,hint:hint,skipped:skipped,total:total,
 acc:total?Math.round(ok*100/total):100}}
-function playAudios(list){
+function playAudios(list,onDone){
 var urls=list.map(function(x){return x.audio}).filter(Boolean);
-if(!urls.length){toast("لا يوجد صوت متاح لهذه الآية الآن");return}
+if(!urls.length){toast("لا يوجد صوت متاح لهذه الآية الآن");if(onDone)onDone();return}
 try{au&&au.pause()}catch(e){}
 var i=0;
-var playNext=function(){if(i>=urls.length)return;
+var playNext=function(){if(i>=urls.length){if(onDone)onDone();return}
 au=new Audio(urls[i]);i++;au.onended=playNext;au.onerror=playNext;
-au.play().catch(function(){toast("تعذّر تشغيل صوت الآية، تحقق من الاتصال")})};
+au.play().catch(function(){toast("تعذّر تشغيل صوت الآية، تحقق من الاتصال");if(onDone)onDone()})};
 playNext()}
+function replayGiven(){
+var q=curQ();if(!q)return;
+var wasActive=active;stopRec();display=curSt();
+var first=q.ayahAudios[0];
+if(!first){toast("لا يوجد صوت متاح لهذه الآية الآن");return}
+drawQuiz("🔁 تستمع الآن إلى الآية المعطاة بصوت القارئ. إعادة السماع لا تنقص درجتك، ويمكنك إعادة المحاولة بعدها دون أي عقوبة.");
+playAudios([first],function(){
+if(wasActive&&cfg.mode==="voice"&&curSt().pos<curQ().words.length)
+setTimeout(function(){startRec(true)},250);
+else setStat("سمعت الآية المعطاة. أكمل من بعدها من حفظك، أو اضغط «إعادة المحاولة دون عقوبة» لتبدأ السؤال من أوله.")})}
 /* ===== شاشة الإعداد ===== */
 function drawSetup(errMsg){
 cancelAuto();stopRec();if(timer){clearInterval(timer);timer=null}
@@ -2189,7 +2236,7 @@ var dTxt=h("div","d-txt");
 dTxt.append(h("span","d-given","تَبَارَكَ الَّذِي بِيَدِهِ الْمُلْكُ"),
 document.createTextNode(" "));
 ["وَهُوَ","عَلَىٰ","كُلِّ","شَيْءٍ","قَدِيرٌ"].forEach(function(w,i){
-var sp=h("span","d-word",w+" ");sp.style.animationDelay=(0.5+i*0.55)+"s";dTxt.append(sp)});
+var sp=h("span","d-word",w+" ");dTxt.append(sp)});
 demo.append(h("span","d-lab","✦ أكمل من بعدها"),dTxt,
 h("span","d-cap","هكذا يظهر السؤال: المُعطى أمامك، والإكمال عليك"));
 hero.append(demo);box.append(hero);
@@ -2324,6 +2371,14 @@ if(cfg.lenType==="ayahs"&&cfg.lenVal>qzRangeCount(r.from,r.to)){
 drawSetup("طول الإكمال "+qzAr(cfg.lenVal)+" آيات أكبر من آيات النطاق ("+
 qzAr(qzRangeCount(r.from,r.to))+"). قصّر الإكمال أو كبّر النطاق.");return}
 btn.disabled=true;btn.textContent="جارٍ تجهيز أسئلتك...";
+box.textContent="";
+var sk=h("div","qz-skel");sk.setAttribute("role","status");
+sk.setAttribute("aria-label","جارٍ تجهيز أسئلتك");
+sk.append(h("p","sk-t","جارٍ تجهيز أسئلتك..."),
+h("p","sk-s","نجهّز آيات "+describeRange()+"، لحظة واحدة"));
+["sk-bar","sk-bar w2","sk-bar w3"].forEach(function(c){
+var b=h("div",c);b.setAttribute("aria-hidden","true");sk.append(b)});
+box.append(sk);
 try{
 ayahsCache=await qzFetchRange(r.from,r.to);
 rangeCache=r;rangeLabel=describeRange();
@@ -2331,6 +2386,7 @@ beginQuiz();
 }catch(e){
 drawSetup("تعذّر جلب آيات النطاق، تحقق من الاتصال بالإنترنت وحاول مرة أخرى.")}}
 function beginQuiz(){
+setupShown=false;
 var gen=qzGenerate(ayahsCache,cfg.lenType,cfg.lenVal,cfg.count,cfg.givenStyle);
 if(!gen.questions.length){drawSetup(gen.note||"تعذّر تجهيز الأسئلة من هذا النطاق، جرّب نطاقًا أوسع أو سؤالًا أقصر.");return}
 questions=gen.questions;genNote=gen.note;
@@ -2382,8 +2438,9 @@ soundBtn.onclick=function(){soundOn=!soundOn;
 try{localStorage.alkQuizSound=soundOn?"1":"0"}catch(e){}
 soundBtn.textContent=soundOn?"🔔 التنبيهات":"🔕 التنبيهات";
 soundBtn.setAttribute("aria-pressed",soundOn?"true":"false")};
+var accChip=h("span","chip","الدقة حتى الآن "+qzAr(live.acc)+"٪");accChip.id="qzAcc";
 nums.append(h("span","chip","السؤال "+qzAr(qIdx+1)+" من "+qzAr(questions.length)),
-clock,h("span","chip","الدقة حتى الآن "+qzAr(live.acc)+"٪"),soundBtn);
+clock,accChip,soundBtn);
 head.append(ht,nums);box.append(head);
 var segs=h("div","qz-segs");
 segs.setAttribute("aria-label","تقدم الاختبار: السؤال "+(qIdx+1)+" من "+questions.length);
@@ -2401,10 +2458,11 @@ lastBadTotal=liveBad;
 var metaLine=h("div","qz-qmeta");
 var lastAi=q.words[q.words.length-1].ai;
 var curAi=q.words[Math.min(st.pos,q.words.length-1)].ai;
-var metaRight=h("span","","الآية "+qzAr(Math.min(curAi+1,lastAi+1))+" من "+qzAr(lastAi+1)+
+var metaRight=h("span");metaRight.id="qzMeta";
+metaRight.textContent="الآية "+qzAr(Math.min(curAi+1,lastAi+1))+" من "+qzAr(lastAi+1)+
 " في السؤال · صحيحة "+qzAr(sc.ok)+" · خطأ "+qzAr(sc.bad)+
 " · تلميح "+qzAr(sc.hint)+" · بقيت "+qzAr(Math.max(0,q.words.length-st.pos))+" كلمة"+
-(elapsed>=10&&live.ok>0?" · ⚡ "+qzAr(Math.round(live.ok*60/elapsed))+" كلمة/دقيقة":""));
+(elapsed>=10&&live.ok>0?" · ⚡ "+qzAr(Math.round(live.ok*60/elapsed))+" كلمة/دقيقة":"");
 if(streak>=5)metaRight.append(h("span","qz-streak"," · 🔥 سلسلة "+qzAr(streak)));
 metaLine.append(
 h("span","",cfg.showRef?
@@ -2433,15 +2491,16 @@ var cls=state===1?"tw ok":state===2?"tw bad":state===3?"tw hint":
 state===4?"tw given":state===5?"tw skipped":"tw hid";
 if(w.i===st.pos&&!done)cls+=" cur";
 if(w.i===st.pos&&hesitatePos===st.pos&&!done)cls+=" hes";
-if(state===1&&w.i===st.pos-1)cls+=" pop";
 var el=h("span",cls,w.t);
 el.id="qzw"+w.i;
+if(state===0){el.style.color="transparent";el.style.textShadow="none";
+el.style.background="rgba(212,167,58,.08)";
+el.style.borderBottom="3px dotted rgba(212,167,58,.65)";el.style.borderRadius="6px"}
 if(state===2||state===3)el.title="اضغط لسماع الآية الصحيحة";
 el.onclick=function(){
 if(state===2||state===3||done){
 var a=q.ayahAudios.filter(function(x){return x.surah===w.surah&&x.ayah===w.ayah})[0];
 if(a)playAudios([a])}};
-if(state===5)el.style.animationDelay=Math.min((w.i-q.given)*45,900)+"ms";
 txt.append(el,document.createTextNode(" "));
 if(w.last)txt.append(h("span","n",qzAr(w.ayah)),document.createTextNode(" "));
 if(w.i===q.given-1){var sep=h("span","qz-sep","✦ ");
@@ -2459,8 +2518,11 @@ var cb=h("div","qz-countbar");cb.setAttribute("aria-hidden","true");
 cb.append(h("i"));banner.append(cb,
 h("div","sub2",qIdx+1<questions.length?"السؤال التالي بعد لحظات...":"النتيجة النهائية بعد لحظات..."))}
 stage.append(banner)}
+if(cfg.mode==="voice"){
 var heardEl=h("div","tas-heard qz-heard");heardEl.id="qzHeard";
-heardEl.setAttribute("role","status");heardEl.hidden=true;box.append(heardEl);
+heardEl.setAttribute("role","status");
+var hd=h("span","dim","🎙 ما تقوله سيظهر هنا أثناء القراءة");
+heardEl.append(hd);box.append(heardEl)}
 var modeSeg=h("div","qz-seg");modeSeg.style.marginTop="14px";
 modeSeg.setAttribute("role","group");modeSeg.setAttribute("aria-label","طريقة الإجابة");
 [["voice","🎙 أقرأ بالميكروفون"],["type","⌨ أكتب من حفظي"]].forEach(function(pair){
@@ -2505,9 +2567,9 @@ qzFeed(curQ(),curSt(),words);
 display=curSt();lastProgress=Date.now();hesitatePos=-1;
 if(curSt().pos>=curQ().words.length)completeQuestion();
 else{var sc2=qzScore(curSt());
-drawQuiz("تحققت مما كتبته: صحيحة "+qzAr(sc2.ok)+" · خطأ "+qzAr(sc2.bad)+
+paintQuiz("تحققت مما كتبته: صحيحة "+qzAr(sc2.ok)+" · خطأ "+qzAr(sc2.bad)+
 " · بقيت "+qzAr(curQ().words.length-curSt().pos)+" كلمة. أكمل الكتابة.");
-var ni=box.querySelector(".qz-type input");if(ni)ni.focus()}}}
+inp.value="";inp.focus()}}}
 var actions=h("div","tas-bar");box.append(actions);
 var mkBtn=function(label,cls,fn,disabled){
 var b=h("button",cls||"btn alt",label);b.type="button";
@@ -2517,12 +2579,14 @@ cancelAuto();drawQuiz("بقيت في هذا السؤال. راجعه أو است
 mkBtn("💡 تلميح","btn alt",function(){
 var qq=curQ(),ss=curSt();
 if(ss.pos>=qq.words.length)return;
-ss.st[ss.pos]=3;ss.pos++;ss.miss=0;display=ss;
+ss.st[ss.pos]=3;ss.pos++;ss.miss=0;display=ss;lastProgress=Date.now();hesitatePos=-1;
 if(ss.pos>=qq.words.length)completeQuestion();
-else drawQuiz("هذا تلميح: ظهرت الكلمة التالية بالذهبي وتُحسب تلميحًا لا كلمة صحيحة. أكمل من بعدها.")},done);
-mkBtn("↺ إعادة السؤال","btn alt",function(){
+else paintQuiz("هذا تلميح: ظهرت الكلمة التالية بالذهبي وتُحسب تلميحًا لا كلمة صحيحة. أكمل من بعدها.")},done);
+mkBtn("🔁 إعادة سماع الآية","btn alt",function(){cancelAuto();replayGiven()});
+mkBtn("↺ إعادة المحاولة دون عقوبة","btn alt",function(){
 cancelAuto();stopRec();states[qIdx]=qzNewState(curQ());display=states[qIdx];
-drawQuiz("أعدنا السؤال من أوله ومُسحت علاماته. أكمل من بعد المُعطى من حفظك.");
+hesitatePos=-1;lastProgress=Date.now();lastBadTotal=liveScore().bad;qzLastSig="";
+drawQuiz("بدأت السؤال من أوله ومُسحت علامات المحاولة السابقة، ودرجتك تُحسب من هذه المحاولة فقط دون أي عقوبة. أكمل من بعد المُعطى من حفظك.");
 if(cfg.mode==="voice")setTimeout(function(){startRec()},300)});
 if(!done)mkBtn("👁 إظهار الإجابة","btn alt",function(){surrender(false)});
 if(done)mkBtn("🔊 استمع للإجابة","btn alt",function(){cancelAuto();playAudios(curQ().ayahAudios)});
@@ -2543,14 +2607,60 @@ b.setAttribute("aria-label","السؤال "+(i+1)+(d?" مكتمل":""));
 if(i===qIdx)b.setAttribute("aria-current","true");
 b.onclick=function(){goQuestion(i)};dots.append(b)});
 box.append(dots);
-var curEl=document.getElementById("qzw"+Math.min(st.pos,q.words.length-1));
-if(curEl&&active)curEl.scrollIntoView({behavior:"smooth",block:"nearest"})}
+qzScrollToWord(st.pos,q.words.length)}
+var qzLastScroll=0,qzLastSig="";
+function qzScrollToWord(pos,total){
+var now=Date.now();if(now-qzLastScroll<700)return;
+var el=document.getElementById("qzw"+Math.min(pos,total-1));
+if(!el)return;
+var r=el.getBoundingClientRect();
+if(r.top>=90&&r.bottom<=window.innerHeight-90)return;
+qzLastScroll=now;el.scrollIntoView({behavior:"auto",block:"center"})}
+/* رسم تدريجي هادئ: تحديث الكلمات والأرقام فقط دون إعادة بناء الشاشة */
+function paintQuiz(statMsg){
+var q=curQ(),st=display||curSt();if(!q||!st)return;
+var done=st.pos>=q.words.length,sc=qzScore(st),live=liveScore();
+q.words.forEach(function(w){
+var el=document.getElementById("qzw"+w.i);if(!el)return;
+var state=st.st[w.i];
+var cls=state===1?"tw ok":state===2?"tw bad":state===3?"tw hint":
+state===4?"tw given":state===5?"tw skipped":"tw hid";
+if(w.i===st.pos&&!done)cls+=" cur";
+if(w.i===st.pos&&hesitatePos===st.pos&&!done)cls+=" hes";
+if(el.className!==cls)el.className=cls;
+el.style.color=state===0?"transparent":"";
+el.style.textShadow=state===0?"none":"";
+el.style.background=state===0?"rgba(212,167,58,.08)":"";
+el.style.borderBottom=state===0?"3px dotted rgba(212,167,58,.65)":""});
+var streak=0;
+for(var si=st.pos-1;si>=q.given;si--){if(st.st[si]===1)streak++;else break}
+if(streak>bestStreak)bestStreak=streak;
+if(live.bad>lastBadTotal)errTone();
+lastBadTotal=live.bad;
+var accEl=document.getElementById("qzAcc");
+if(accEl)accEl.textContent="الدقة حتى الآن "+qzAr(live.acc)+"٪";
+var metaEl=document.getElementById("qzMeta");
+if(metaEl){
+var lastAi=q.words[q.words.length-1].ai;
+var curAi=q.words[Math.min(st.pos,q.words.length-1)].ai;
+metaEl.textContent="الآية "+qzAr(Math.min(curAi+1,lastAi+1))+" من "+qzAr(lastAi+1)+
+" في السؤال · صحيحة "+qzAr(sc.ok)+" · خطأ "+qzAr(sc.bad)+
+" · تلميح "+qzAr(sc.hint)+" · بقيت "+qzAr(Math.max(0,q.words.length-st.pos))+" كلمة"+
+(elapsed>=10&&live.ok>0?" · ⚡ "+qzAr(Math.round(live.ok*60/elapsed))+" كلمة/دقيقة":"");
+if(streak>=5)metaEl.append(h("span","qz-streak"," · 🔥 سلسلة "+qzAr(streak)))}
+var segs=box.querySelectorAll(".qz-segs i");
+questions.forEach(function(qq,i){
+if(!segs[i])return;
+var d2=states[i].pos>=qq.words.length;
+segs[i].className=d2?"done":i===qIdx?"cur":""});
+if(statMsg)setStat(statMsg);
+qzScrollToWord(st.pos,q.words.length)}
 function setStat(t){var el=document.getElementById("qzStat");if(el)el.textContent=t}
 function afterFeed(){
 var q=curQ(),st=curSt();display=st;
 if(st.pos>=q.words.length){completeQuestion();return}
 var sc=qzScore(st);
-drawQuiz(active?
+paintQuiz(active?
 "أسمعك... صحيحة: "+qzAr(sc.ok)+" · خطأ: "+qzAr(sc.bad)+
 " · بقيت "+qzAr(q.words.length-st.pos)+" كلمة من السؤال":
 "صحيحة: "+qzAr(sc.ok)+" · خطأ: "+qzAr(sc.bad)+
@@ -2606,11 +2716,6 @@ box.textContent="";
 box.append(h("h2","","نتيجة الاختبار"),
 h("p","sub",rangeLabel+" · "+qzAr(questions.length)+" أسئلة · الوقت "+fmtTime(elapsed)));
 var res=h("div","qz-result");
-if(live.acc>=70)for(var spi=0;spi<18;spi++){
-var spark=h("span","qz-spark","✦");spark.setAttribute("aria-hidden","true");
-spark.style.insetInlineStart=((spi*53)%96+2)+"%";
-spark.style.fontSize=(12+((spi*7)%14))+"px";
-spark.style.animationDelay=((spi%9)*0.22)+"s";res.append(spark)}
 res.append(h("span","orn","✦"));
 var ring=h("div","tas-ring qz-ring");
 ring.setAttribute("role","img");
@@ -2728,11 +2833,13 @@ if(ss.pos>=qq.words.length){afterFeed();return}
 var tmp=qzClone(ss);
 qzFeed(qq,tmp,interimTxt.split(/\s+/).filter(Boolean));
 display=tmp;
-var sc=qzScore(ss);
-drawQuiz("أسمعك... صحيحة: "+qzAr(sc.ok)+" · خطأ: "+qzAr(sc.bad)+
+var sc=qzScore(ss),scT=qzScore(tmp);
+var sig=tmp.pos+"|"+scT.ok+"|"+scT.bad+"|"+heardAll.slice(-60);
+if(sig!==qzLastSig){qzLastSig=sig;
+paintQuiz("أسمعك... صحيحة: "+qzAr(sc.ok)+" · خطأ: "+qzAr(sc.bad)+
 " · بقيت "+qzAr(qq.words.length-ss.pos)+" كلمة من السؤال");
 var he=document.getElementById("qzHeard");
-if(he&&heardAll){he.hidden=false;he.textContent="🎙 سمعتُك تقول: "+heardAll.slice(-140)}};
+if(he&&heardAll)he.textContent="🎙 سمعتُك تقول: "+heardAll.slice(-140)}};
 rec.onerror=function(e){
 if(!alive())return;
 var inIframe=false;try{inIframe=window.self!==window.top}catch(x){inIframe=true}
@@ -2769,6 +2876,16 @@ setTimeout(function(){if(active)startRec(true)},delay2)}
 else{active=false;display=curSt();
 drawQuiz("تعذّر تشغيل الميكروفون. تأكد أنك سمحت باستخدامه وأنه غير مستخدم في تطبيق آخر، ثم اضغط الميكروفون مرة أخرى أو أكمل بوضع الكتابة.")}}}
 drawSetup();
+var setupShown=true,wasMissing=!meta||!surahs.length;
+var origDrawSetup=drawSetup;
+drawSetup=function(m){setupShown=true;origDrawSetup(m)};
+Promise.all([loadSurahs(),qzLoadMeta()]).then(function(res){
+meta=res[1]||meta;
+if(wasMissing&&setupShown&&!questions.length)drawSetup();
+// تحميل مسبق هادئ لنطاق البداية الافتراضي: أول سؤال فوري عند الضغط
+var r0=resolvedRange();
+if(r0)setTimeout(function(){qzFetchRange(r0.from,r0.to).catch(function(){})},400);
+}).catch(function(){});
 }
 
 /* بصائر سريع: تحيات وكلام قصير جدًا يُرد فورًا محليًا دون خادم أو نموذج،
