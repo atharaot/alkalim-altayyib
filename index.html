@@ -1799,7 +1799,7 @@ draw()}
 var VOICES={"a1.mp3":"أحمد النفيس","a11-mansour-al-zahrani.mp3":"منصور الزهراني","a2.mp3":"مصطفى أوزجان (تركيا)","a3.mp3":"أذان الحرم المكي","a4.mp3":"أذان المدينة المنورة","https://www.islamcan.com/audio/adhan/azan1.mp3":"أذان (IslamCan)"};
 var CITIES=[["القاهرة — مصر",30.0444,31.2357,5],["الإسكندرية — مصر",31.2001,29.9187,5],["مكة المكرمة — السعودية",21.4225,39.8262,4],["المدينة المنورة — السعودية",24.4672,39.6111,4],["الرياض — السعودية",24.7136,46.6753,4],["جدة — السعودية",21.4858,39.1925,4],["الدمام — السعودية",26.4207,50.0888,4],["سكاكا — الجوف، السعودية",29.97,40.21,4,"سكاكا الجوف السعودية sakaka al jawf aljouf"],["دبي — الإمارات",25.2048,55.2708,16],["الدوحة — قطر",25.2854,51.531,10],["الكويت — الكويت",29.3759,47.9774,9],["عمّان — الأردن",31.9454,35.9284,23],["القدس — فلسطين",31.7683,35.2137,3],["بيروت — لبنان",33.8938,35.5016,3],["دمشق — سوريا",33.5138,36.2765,3],["بغداد — العراق",33.3152,44.3661,3],["تونس — تونس",36.8065,10.1815,18],["الجزائر — الجزائر",36.7538,3.0588,19],["الدار البيضاء — المغرب",33.5731,-7.5898,21],["إسطنبول — تركيا",41.0082,28.9784,13],["لندن — بريطانيا",51.5074,-0.1278,3]];
 var PN=[["Fajr","الفجر"],["Sunrise","الشروق"],["Dhuhr","الظهر"],["Asr","العصر"],["Maghrib","المغرب"],["Isha","العشاء"]];
-var AD={cfg:{},tm:null,tz:"",hijri:null,last:"",unlocked:false,token:0};
+var AD={cfg:{},tm:null,tz:"",hijri:null,last:"",unlocked:false,token:0,dateKey:"",loading:false};
 try{AD.cfg=JSON.parse(localStorage.adhan||"{}")}catch(e){}
 if(AD.cfg.cityIdx==null)AD.cfg.cityIdx=0;
 if(!AD.cfg.voice)AD.cfg.voice="a1.mp3";
@@ -1853,25 +1853,40 @@ adOverlay(label,nm==="NotAllowedError"?"blocked":"error")});
 if(!retried&&window.Notification&&Notification.permission==="granted"&&label){try{new Notification("الكلم الطيب",{body:"حان الآن وقت صلاة "+label})}catch(e){}}
 return AD.au}
 function to12(t){var p=String(t).slice(0,5).split(":");var hh=+p[0];var suf=hh<12?"ص":"م";var h12=hh%12===0?12:hh%12;return h12+":"+p[1]+" "+suf}
+/* توقيت المدينة المختارة: المواقيت تأتي بتوقيت المدينة (AD.tz مثل
+   Asia/Riyadh لسكاكا)، فالعد التنازلي والصلاة القادمة والأذان التلقائي
+   تُحسب كلها بتوقيت المدينة لا بتوقيت جهاز المستخدم مهما اختلف عنه */
+function tzParts(d,tz){if(tz){try{var ps=new Intl.DateTimeFormat("en-US",{timeZone:tz,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(d);var o={};ps.forEach(function(p){o[p.type]=+p.value});return{year:o.year,month:o.month,day:o.day,hour:o.hour%24,minute:o.minute,second:o.second}}catch(e){}}
+return{year:d.getFullYear(),month:d.getMonth()+1,day:d.getDate(),hour:d.getHours(),minute:d.getMinutes(),second:d.getSeconds()}}
+function tzOffset(tz,d){var p=tzParts(d,tz);return Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second)-Math.floor(d.getTime()/1000)*1000}
+function zonedWall(y,mo,da,hh,mi,tz){if(!tz)return new Date(y,mo-1,da,hh,mi,0,0);try{var g=Date.UTC(y,mo-1,da,hh,mi,0);var u=g-tzOffset(tz,new Date(g));u=g-tzOffset(tz,new Date(u));return new Date(u)}catch(e){return new Date(y,mo-1,da,hh,mi,0,0)}}
+function cityDateKey(d){var p=tzParts(d||new Date(),AD.tz);return String(p.day).padStart(2,"0")+"-"+String(p.month).padStart(2,"0")+"-"+p.year}
+function prayerAt(t,dayOff){var parts=String(t).slice(0,5).split(":");var p=tzParts(new Date(),AD.tz);var b=new Date(Date.UTC(p.year,p.month-1,p.day+(dayOff||0)));return zonedWall(b.getUTCFullYear(),b.getUTCMonth()+1,b.getUTCDate(),+parts[0],+parts[1],AD.tz)}
+function cityClock(){var p=tzParts(new Date(),AD.tz);var suf=p.hour<12?"ص":"م";var h12=p.hour%12===0?12:p.hour%12;return h12+":"+String(p.minute).padStart(2,"0")+":"+String(p.second).padStart(2,"0")+" "+suf}
+function cityNameNow(){var c=CITIES[AD.cfg.cityIdx]||CITIES[0];return AD.cfg.lat!=null?"موقعي الحالي":c[0]}
 function nextPrayerInfo(){if(!AD.tm)return null;var now=new Date(),best=null;
 PN.filter(function(p){return p[0]!=="Sunrise"}).forEach(function(p){
-var parts=String(AD.tm[p[0]]).slice(0,5).split(":");var at=new Date();at.setHours(+parts[0],+parts[1],0,0);
+var at=prayerAt(AD.tm[p[0]],0);
 if(at>now&&(!best||at<best.at))best={key:p[0],name:p[1],at:at,time:AD.tm[p[0]],tomorrow:false}});
-if(!best){var parts=String(AD.tm.Fajr).slice(0,5).split(":");var at=new Date();at.setDate(at.getDate()+1);at.setHours(+parts[0],+parts[1],0,0);
-best={key:"Fajr",name:"الفجر",at:at,time:AD.tm.Fajr,tomorrow:true}}
+if(!best)best={key:"Fajr",name:"الفجر",at:prayerAt(AD.tm.Fajr,1),time:AD.tm.Fajr,tomorrow:true};
 return best}
 function fmtCountdown(ms){var s=Math.max(0,Math.floor(ms/1000));
 return[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(function(x){return String(x).padStart(2,"0")}).join(":")}
-async function loadTimes(){var c=CITIES[AD.cfg.cityIdx]||CITIES[0];
+async function loadTimes(){if(AD.loading)return false;AD.loading=true;
+var c=CITIES[AD.cfg.cityIdx]||CITIES[0];
 var lat=AD.cfg.lat!=null?AD.cfg.lat:c[1],lon=AD.cfg.lon!=null?AD.cfg.lon:c[2];
-var d=new Date(),key=String(d.getDate()).padStart(2,"0")+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+d.getFullYear();
+/* تاريخ اليوم في المدينة المختارة لا في الجهاز (قبل معرفة توقيتها أول
+   مرة قد يكون بتاريخ الجهاز، فيُعاد الجلب بالتاريخ الصحيح تلقائيًا) */
+var key=cityDateKey();
 try{var j=await(await fetch("https://api.aladhan.com/v1/timings/"+key+"?latitude="+lat+"&longitude="+lon+"&method="+(AD.cfg.method||c[3])+"&school="+(AD.cfg.school||0))).json();
-AD.tm=j.data.timings;AD.tz=j.data.meta.timezone;AD.hijri=j.data.date.hijri;AD.greg=j.data.date.readable;return true}
-catch(e){toast("تعذّر جلب مواقيت الصلاة");return false}}
+AD.tm=j.data.timings;AD.tz=j.data.meta.timezone;AD.hijri=j.data.date.hijri;AD.greg=j.data.date.readable;AD.dateKey=key;AD.loading=false;
+if(cityDateKey()!==key)return loadTimes();
+return true}
+catch(e){AD.loading=false;toast("تعذّر جلب مواقيت الصلاة");return false}}
 function adCheck(){if(!AD.tm||AD.cfg.off)return;var now=new Date();
 PN.filter(function(p){return p[0]!=="Sunrise"}).forEach(function(p){
-var parts=String(AD.tm[p[0]]).slice(0,5).split(":");var at=new Date();at.setHours(+parts[0],+parts[1],0,0);
-var key=p[0]+"|"+now.toDateString();
+var at=prayerAt(AD.tm[p[0]],0);
+var key=p[0]+"|"+cityDateKey(now);
 if(now>=at&&now-at<90000&&AD.last!==key){AD.last=key;playAdhan(p[1])}})}
 function adBar(){var b=document.getElementById("adbar");
 if(AD.cfg.off||!AD.tm||route()==="home"){if(b)b.remove();return}
@@ -1881,22 +1896,27 @@ var nx=nextPrayerInfo();
 b.textContent=(AD.unlocked?"🔔 الأذان التلقائي مفعّل":"🔔 اضغط هنا مرة واحدة ليشتغل الأذان وحده عند دخول الوقت")+(nx?" — "+nx.name+" بعد "+fmtCountdown(nx.at-new Date()):"");
 b.classList.toggle("need",!AD.unlocked)}
 setInterval(function(){adCheck();adBar();
-var cd=document.getElementById("ad-countdown"),nn=document.getElementById("ad-next");
+if(AD.tm&&AD.tz&&AD.dateKey&&cityDateKey()!==AD.dateKey)loadTimes();
+var cd=document.getElementById("ad-countdown"),nn=document.getElementById("ad-next"),ck=document.getElementById("ad-clock"),rm=document.getElementById("ad-remain");
+if(ck&&AD.tm)ck.textContent="🕐 الساعة الآن في "+cityNameNow()+": "+cityClock();
 if(cd&&AD.tm){var nx=nextPrayerInfo();if(nx){cd.textContent=fmtCountdown(nx.at-new Date());
-if(nn)nn.textContent=nx.name+(nx.tomorrow?" (غدًا)":"")+" — "+to12(nx.time)}}},1000);
+if(nn)nn.textContent=nx.name+(nx.tomorrow?" (غدًا)":"")+" — "+to12(nx.time);
+if(rm)rm.textContent="متبقٍّ على أذان "+nx.name+" بإذن الله"}}},1000);
 async function prayerCalendar(){var c=CITIES[AD.cfg.cityIdx]||CITIES[0];
 var lat=AD.cfg.lat!=null?AD.cfg.lat:c[1],lon=AD.cfg.lon!=null?AD.cfg.lon:c[2];
-var now=new Date(),rows=[];
-for(var off=0;off<2;off++){var d=new Date(now.getFullYear(),now.getMonth()+off,1);
-try{var j=await(await fetch("https://api.aladhan.com/v1/calendar/"+d.getFullYear()+"/"+(d.getMonth()+1)+"?latitude="+lat+"&longitude="+lon+"&method="+(AD.cfg.method||c[3]))).json();
+var cp=tzParts(new Date(),AD.tz),rows=[];
+for(var off=0;off<2;off++){var d=new Date(Date.UTC(cp.year,cp.month-1+off,1));
+try{var j=await(await fetch("https://api.aladhan.com/v1/calendar/"+d.getUTCFullYear()+"/"+(d.getUTCMonth()+1)+"?latitude="+lat+"&longitude="+lon+"&method="+(AD.cfg.method||c[3]))).json();
+if(j.data&&j.data[0]&&j.data[0].meta&&j.data[0].meta.timezone)AD.tz=j.data[0].meta.timezone;
 rows=rows.concat(j.data||[])}catch(e){toast("تعذّر جلب المواقيت");return}}
 var L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Al-Kalim Al-Tayyib//Adhan//AR","CALSCALE:GREGORIAN","METHOD:PUBLISH","X-WR-CALNAME:مواقيت الصلاة - الكلم الطيب"];
 var stamp=new Date().toISOString().replace(/[-:]/g,"").split(".")[0]+"Z",n=0;
 rows.forEach(function(day){var parts=day.date.gregorian.date.split("-");
 PN.filter(function(p){return p[0]!=="Sunrise"}).forEach(function(p){
 var t=String(day.timings[p[0]]).slice(0,5).split(":");
+var inst=AD.tz?zonedWall(+parts[2],+parts[1],+parts[0],+t[0],+t[1],AD.tz).toISOString().replace(/[-:]/g,"").split(".")[0]+"Z":parts[2]+parts[1]+parts[0]+"T"+t[0]+t[1]+"00";
 L.push("BEGIN:VEVENT","UID:alk-"+parts[2]+parts[1]+parts[0]+"-"+p[0]+"@alkalim","DTSTAMP:"+stamp,
-"DTSTART:"+parts[2]+parts[1]+parts[0]+"T"+t[0]+t[1]+"00","DTEND:"+parts[2]+parts[1]+parts[0]+"T"+t[0]+t[1]+"00",
+"DTSTART:"+inst,"DTEND:"+inst,
 "SUMMARY:🕌 حان وقت صلاة "+p[1],"BEGIN:VALARM","TRIGGER:PT0S","ACTION:DISPLAY",
 "DESCRIPTION:حان وقت صلاة "+p[1],"END:VALARM","END:VEVENT");n++})});
 L.push("END:VCALENDAR");
@@ -1912,13 +1932,14 @@ var hero=h("div","adhan-hero");
 var hijri=AD.hijri?AD.hijri.weekday.ar+" "+AD.hijri.day+" "+AD.hijri.month.ar+" "+AD.hijri.year+"هـ":"جارٍ حساب المواقيت...";
 var hp=h("p","",hijri);hp.style.cssText="color:#e8c966;font-weight:800;margin:0";hero.append(hp);
 var cp=h("p","",cityName+(AD.greg?" • "+AD.greg:""));cp.style.cssText="margin:4px 0 0;color:#f2ead2cc;font-size:14px";hero.append(cp);
+if(AD.tm){var ck=h("p","","🕐 الساعة الآن في "+cityName+": "+cityClock());ck.id="ad-clock";ck.style.cssText="margin:6px 0 0;color:#f2ead2;font-size:15px;font-weight:700";hero.append(ck)}
 var nx=nextPrayerInfo();
 if(nx){var np=h("p","");np.style.cssText="margin:16px 0 0;font-size:18px";
 np.append(document.createTextNode("الصلاة القادمة: "));
 var ns=h("span","","");ns.id="ad-next";ns.style.cssText="font-family:Amiri,serif;font-size:34px;font-weight:700;color:#e8c966";
 ns.textContent=nx.name+(nx.tomorrow?" (غدًا)":"")+" — "+to12(nx.time);np.append(ns);hero.append(np);
 var cd=h("div","count-big",fmtCountdown(nx.at-new Date()));cd.id="ad-countdown";cd.dir="ltr";hero.append(cd);
-var rp=h("p","","متبقٍّ على أذان "+nx.name+" بإذن الله");rp.style.cssText="margin:0;color:#f2ead2cc;font-size:14px";hero.append(rp)}
+var rp=h("p","","متبقٍّ على أذان "+nx.name+" بإذن الله");rp.id="ad-remain";rp.style.cssText="margin:0;color:#f2ead2cc;font-size:14px";hero.append(rp)}
 s.append(hero);
 var times=h("div","times");
 PN.forEach(function(p){var isNext=nx&&nx.key===p[0]&&!nx.tomorrow;
@@ -1948,9 +1969,9 @@ var citySearchLab=h("label","","ابحث عن مدينة");citySearchLab.append(
 var cityLab=h("label","","المدينة");cityLab.append(citySel);
 var gps=h("button","btn alt","📍 استخدم موقعي الحالي");
 gps.onclick=function(){if(!navigator.geolocation)return toast("جهازك لا يدعم تحديد الموقع");
-navigator.geolocation.getCurrentPosition(function(pos){AD.cfg.lat=pos.coords.latitude;AD.cfg.lon=pos.coords.longitude;saveAD();loadTimes().then(render)},
+navigator.geolocation.getCurrentPosition(function(pos){AD.cfg.lat=pos.coords.latitude;AD.cfg.lon=pos.coords.longitude;AD.tz="";AD.dateKey="";saveAD();loadTimes().then(render)},
 function(){toast("تعذّر تحديد موقعك. اختر مدينتك من القائمة")})};
-citySel.onchange=function(){AD.cfg.cityIdx=+citySel.value;delete AD.cfg.lat;delete AD.cfg.lon;AD.cfg.method=CITIES[AD.cfg.cityIdx][3];saveAD();loadTimes().then(render)};
+citySel.onchange=function(){AD.cfg.cityIdx=+citySel.value;delete AD.cfg.lat;delete AD.cfg.lon;AD.cfg.method=CITIES[AD.cfg.cityIdx][3];AD.tz="";AD.dateKey="";saveAD();loadTimes().then(render)};
 bar1.append(citySearchLab,cityLab,gps);card.append(bar1);
 var bar2=h("div","bar");
 var voiceSel=h("select");Object.keys(VOICES).forEach(function(k){var o=h("option","",VOICES[k]);o.value=k;if(k===AD.cfg.voice)o.selected=true;voiceSel.append(o)});
@@ -3234,8 +3255,9 @@ var n=strip(q);
 if(/(متى|موعد|وقت|مواقيت).*(صلاه|اذان|فجر|ظهر|عصر|مغرب|عشاء)|الصلاه القادمه|مواقيت/.test(n)){
 if(!AD.tm)await loadTimes();
 if(AD.tm){var nx=nextPrayerInfo();
-addMsg("bot","مواقيت الصلاة اليوم:\n"+PN.map(function(p){return p[1]+" "+to12(AD.tm[p[0]])}).join(" · ")+
-(nx?"\n\nالصلاة القادمة: "+nx.name+" بعد "+fmtCountdown(nx.at-new Date())+".":""));return}}
+addMsg("bot","مواقيت الصلاة اليوم في "+cityNameNow()+":\n"+PN.map(function(p){return p[1]+" "+to12(AD.tm[p[0]])}).join(" · ")+
+"\n\nالساعة الآن في "+cityNameNow()+": "+cityClock()+" بتوقيت المدينة."+
+(nx?"\nالصلاة القادمة: "+nx.name+(nx.tomorrow?" (غدًا)":"")+" الساعة "+to12(nx.time)+"، بعد "+fmtCountdown(nx.at-new Date())+".":""));return}}
 var wait=addMsg("bot","أرسلت سؤالك إلى بصائر... يبدأ الرد عادة خلال ثوانٍ ⏳");
 var waitStart=Date.now(),streaming=false;
 var stopWait=function(){if(waitTimer){clearInterval(waitTimer);waitTimer=null}};
