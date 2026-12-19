@@ -574,6 +574,37 @@ header nav.open{display:flex}header nav a{padding:10px 12px}}
 @media (prefers-reduced-motion: reduce){
 .qz-stage,.qz-done-banner{animation:none}
 .qz-countbar i{animation:none}}
+
+/* ===== تجاوب سطح المكتب الواسع: محتوى وبطاقات وخطوط متناسبة لا تتضخم ===== */
+html{font-size:16px}
+body{font-size:16px}
+#view>*{width:min(1100px,calc(100% - 32px));margin-inline:auto}
+#view>.hero{width:100%;padding-inline:max(16px,calc((100% - 1100px)/2))}
+header .wrap.nav{width:min(1240px,calc(100% - 24px))}
+.topline .wrap{width:min(1100px,calc(100% - 32px))}
+section{padding:24px 0}
+section>h2,h2{font-size:30px;line-height:1.6}
+.sub{font-size:14px}
+.hero h1{font-size:clamp(38px,4.5vw,58px)}
+.slide q{font-size:clamp(23px,3vw,33px)}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),340px));justify-content:center;gap:14px;align-items:stretch}
+.card{height:auto;min-height:0;max-height:none;overflow:visible;padding:18px 20px}
+.card h3{font-size:22px;line-height:1.6}
+.card p{font-size:14px;line-height:1.9;overflow:visible}
+.card .ic{font-size:24px;line-height:1.4}
+.item{height:auto;overflow:visible}
+.daily h2{font-size:28px}
+.surah{font-size:34px}
+footer{padding-bottom:118px}
+/* شريط الأذان: أصغر، ومساحة سفلية آمنة حتى لا يغطي آخر المحتوى أبدًا */
+#view{padding-bottom:104px}
+#adbar{font-size:13.5px;padding:8px 15px;bottom:calc(14px + env(safe-area-inset-bottom,0px));right:14px;max-width:min(540px,calc(100vw - 28px));line-height:1.7;white-space:normal}
+@media(max-width:760px){
+  section>h2,h2{font-size:27px}
+  .grid{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+  #adbar{right:12px;left:12px;max-width:none;font-size:13px}
+  #view{padding-bottom:118px}
+}
 </style></head><body>
 <div class="topline"><div class="wrap top-in"><span>﴿ وَقُل رَّبِّ زِدْنِي عِلْمًا ﴾</span><span>مساحة للعلم النافع والكلمة الطيبة</span></div></div>
 <header><div class="wrap nav">
