@@ -605,6 +605,43 @@ footer{padding-bottom:118px}
   #adbar{right:12px;left:12px;max-width:none;font-size:13px}
   #view{padding-bottom:118px}
 }
+
+/* ===== اختيار السور على الموبايل: مربعات متناسبة بلا قص ولا تمرير أفقي ===== */
+.surah-picker{max-width:100%}
+.surah-picker input{box-sizing:border-box;max-width:100%}
+.surah-grid>*{min-width:0}
+.surah-cell{min-width:0}
+.sc-name,.sc-meta,.sc-last{max-width:100%;overflow-wrap:anywhere}
+@media(max-width:560px){
+  .surah-picker{padding:14px 12px;border-radius:18px;overflow:hidden}
+  .surah-picker-head{gap:8px;margin-bottom:10px}
+  .surah-picker-head h3{font-size:22px;line-height:1.5;min-width:0}
+  .surah-picker-head .btn{flex:none}
+  .surah-picker input{display:block;width:100%;min-height:48px;margin:0 0 10px;padding:10px 14px;font-size:16px;line-height:1.5}
+  .surah-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
+  .surah-filter-btn{min-width:0;min-height:42px;padding:7px 8px;font-size:13.5px;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
+  .surah-filter-btn.last{grid-column:1/-1}
+  .surah-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-height:min(54dvh,520px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:2px}
+  .surah-cell{width:100%;min-height:116px;aspect-ratio:1/1.12;justify-content:center;gap:3px;padding:34px 5px 10px;border-radius:15px;overflow:visible}
+  .sc-top{top:8px;inset-inline:8px}
+  .sc-num{min-width:25px;height:25px;padding:0 5px;font-size:12.5px;line-height:1}
+  .sc-star{font-size:17px}
+  .sc-name{display:block;width:100%;padding-top:0;font-size:clamp(14px,3.9vw,17px);line-height:1.45;overflow-wrap:normal;word-break:normal}
+  .sc-meta{display:flex;flex-direction:column;align-items:center;width:100%;font-size:11.5px;line-height:1.5}
+  .sc-meta .sc-dot{display:none}
+  .surah-open-btn{font-size:clamp(14.5px,4.2vw,16.5px);padding-inline:10px}
+  .surah-open-btn>span:first-child{min-width:0}
+  .sc-last{font-size:11px;line-height:1.5;padding:1px 7px}
+  .surah-grid>.sub{grid-column:1/-1;margin:0;padding:14px 6px;text-align:center}
+}
+@media(max-width:374px){
+  .surah-picker{padding-inline:10px}
+  .surah-grid{gap:7px}
+  .surah-cell{min-height:112px;aspect-ratio:1/1.16;padding-inline:3px}
+  .sc-name{font-size:14px}
+  .sc-meta{font-size:11px}
+  .surah-filter-btn{font-size:13px}
+}
 </style></head><body>
 <div class="topline"><div class="wrap top-in"><span>﴿ وَقُل رَّبِّ زِدْنِي عِلْمًا ﴾</span><span>مساحة للعلم النافع والكلمة الطيبة</span></div></div>
 <header><div class="wrap nav">
@@ -1703,8 +1740,8 @@ list.forEach(function(x){
 var b=h("button","surah-cell"+(x.number===M.cur?" on":""));b.type="button";
 var top=h("span","sc-top");top.append(h("span","sc-num",x.number.toLocaleString("ar-EG")));
 if(M.favs.indexOf(x.number)>-1)top.append(h("span","sc-star","★"));
-b.append(top,h("span","sc-name",x.name.replace(/^سُورَةُ\s*/,"")),
-h("span","sc-meta",x.numberOfAyahs.toLocaleString("ar-EG")+" آية · "+(mk(x)?"مكية":"مدنية")));
+var meta=h("span","sc-meta");meta.append(h("span","",x.numberOfAyahs.toLocaleString("ar-EG")+" آية")," ",h("span","sc-dot","·")," ",h("span","",mk(x)?"مكية":"مدنية"));
+b.append(top,h("span","sc-name",x.name.replace(/^سُورَةُ\s*/,"")),meta);
 if(M.last===x.number)b.append(h("span","sc-last","📖 آخر قراءة"));
 b.setAttribute("aria-label",x.name+"، رقم "+x.number+"، "+(mk(x)?"مكية":"مدنية")+"، "+x.numberOfAyahs+" آية");
 b.onclick=function(){M.goSurah=x.number;M.goAyah=1;M.picker=false;saveLast(x.number,1);stop();render()};pickerGrid.append(b)});
