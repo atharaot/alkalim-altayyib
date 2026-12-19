@@ -1,4 +1,4 @@
-// بصائر — Supabase Edge Function (Deno) — الإصدار 5
+// بصائر — Supabase Edge Function (Deno) — الإصدار 6
 // تحمل مفتاح Gemini كسر خادمي (GEMINI_API_KEY) حتى يعمل بصائر لكل الزوار
 // دون أن يظهر المفتاح في الموقع أو ZIP أو متصفح أي زائر.
 // تستدعي Gemini Interactions API الحالي (POST /v1/interactions)؛
@@ -8,8 +8,9 @@
 // الأسرار والإعدادات (Supabase Secrets):
 //   GEMINI_API_KEY   (إلزامي) مفتاح Gemini من Google AI Studio
 //   GEMINI_MODEL     (اختياري) نموذج يُجرَّب أولًا إن ضُبط؛ وبدونه تبدأ
-//                    السلسلة بـ gemini-3.5-flash-lite (حصته المجانية أعلى)
-//                    ثم gemini-3.6-flash بديلًا تلقائيًا.
+//                    السلسلة بأسرع نموذج مجاني gemini-4-hydrogen ثم
+//                    gemini-3.5-flash-lite (حصته المجانية أعلى) ثم
+//                    gemini-3.6-flash. عند حد الحصة ينتقل فورًا للتالي.
 //   ENABLE_SEARCH    (اختياري) بحث جوجل المدمج متوقف افتراضيًا: حصته
 //                    المجانية صفر، وكانت محاولته أولًا تؤخر كل رد عشرات
 //                    الثواني قبل السقوط لبلا بحث. فعّله فقط بوضع القيمة 1
@@ -31,6 +32,7 @@ const SYSTEM_PROMPT = [
   "6) ركّب إجابة كاملة واضحة بنفسك، ولا تكتفِ أبدًا بسرد نتائج بحث أو روابط: ابدأ بالخلاصة في سطرين، ثم الدليل من القرآن والسنة، ثم الشرح والفوائد العملية.",
   "7) ستصلك مع السؤال مصادر موثوقة مرقمة جُمعت من القرآن وتفسيره وكتب الحديث ومحتوى موقع الكلم الطيب؛ اعتمدها أولًا واذكر رقم المصدر [n] بعد كل معلومة تأخذها منها، ولا تخترع مصادر غير موجودة.",
   "8) أجب بالعربية الفصيحة السهلة، منظمة بعناوين قصيرة ونقاط عند الحاجة. كن دافئًا ومشجعًا دون إطالة مملة.",
+  "9) الإيجاز افتراضيًا لسرعة الرد: خلاصة في سطرين، ثم الدليل الموثق، ثم فائدة عملية، في فقرات قصيرة. لا تُطل ولا تكرر ما لم يطلب السائل التفصيل صراحة.",
 ].join("\n");
 
 const MAX_QUESTION = 1000;
@@ -101,6 +103,40 @@ function normAr(s: string): string {
 function tokensOf(q: string): string[] {
   return normAr(q).split(" ").filter((w) => w.length > 2 && !STOP.has(w));
 }
+
+/** ردود فورية محلية للتحيات والكلام القصير جدًا: لا نموذج ولا بحث،
+ *  فيصل الرد في لحظته بدل انتظار توليد النموذج على كلمة «هلا». */
+function quickReply(input: string): string | null {
+  let n = normAr(input).replace(/(.)\1{2,}/g, "$1$1").replace(/\s+/g, " ").trim();
+  n = n.replace(/^(يا\s+)?بصاير\s+/, "").replace(/\s+(يا\s+)?بصاير$/, "").trim();
+  if (!n || n.split(" ").length > 7) return null;
+  const invite = "اسألني عن آية وتفسيرها، أو حديث، أو ذكر، أو مسألة فقهية، وسأجيبك من مصادر موثوقة مع ذكر المصدر بإذن الله.";
+  if (/^(السلام عليكم|سلام عليكم|السلام عليكم ورحمه الله|السلام عليكم ورحمه الله وبركاته|وعليكم السلام|وعليكم السلام ورحمه الله وبركاته)$/.test(n))
+    return `وعليكم السلام ورحمة الله وبركاته، أهلًا بك في الكلم الطيب 🌿\n${invite}`;
+  if (/^(هلا|هلا والله|يا هلا|اهلا|اهلا وسهلا|اهلين|مرحبا|مرحبا بك|هاي|هلو|سلام|صباح الخير|مساء الخير|صباح النور|مساء النور)$/.test(n))
+    return `هلا وغلا، أهلًا بك في الكلم الطيب 🌿 أنا بصائر، مساعدك الديني.\n${invite}`;
+  if (/^(كيف حالك|كيفك|اخبارك|عامل ايه|ازيك|شلونك|كيف الحال|طمني عنك)$/.test(n))
+    return `الحمد لله، بخير ونعمة، وأسعد بخدمتك دائمًا 🌿\n${invite}`;
+  if (/^(شكرا|شكرا لك|شكرا جزيلا|جزاك الله خيرا|جزاك الله خير|بارك الله فيك|تسلم|مشكور|الف شكر)$/.test(n))
+    return "العفو، وجزاك الله خيرًا على حسن ظنك 🌿 سعيد أني نفعك، واسألني متى شئت.";
+  if (/^(مع السلامه|الي اللقاء|باي|وداعا|تصبح علي خير|تصبحون علي خير|في امان الله)$/.test(n))
+    return "في أمان الله وحفظه 🌿 أستودعك الله الذي لا تضيع ودائعه، وعد إليّ متى شئت.";
+  if (/^(من انت|انت مين|ما اسمك|اسمك ايه|عرف بنفسك|ماذا تفعل|ماذا تستطيع|كيف تساعدني|ما هي قدراتك|ايه اللي تقدر تعمله)$/.test(n))
+    return `أنا «بصائر»، مساعد الكلم الطيب الذكي، متخصص في الدين الإسلامي فقط.\n${invite}\nوليس هذا فقط: في الموقع مصحف وتسميع صوتي واختبارات حفظ وأذان تلقائي وأذكار بعدّاد.`;
+  if (/^(امين|امين يا رب|ما شاء الله|سبحان الله|الحمد لله|الله اكبر|استغفر الله|لا اله الا الله|صلي الله عليه وسلم|عليه الصلاه والسلام)$/.test(n))
+    return `تقبّل الله منا ومنك 🌿\n${invite}`;
+  if (/^(تمام|حسنا|طيب|ماشي|اوك|اوكي|نعم|ايوه|اه|حاضر|جميل|رائع|ممتاز|احسنت)$/.test(n))
+    return `سعيد أن الأمر ناسبك 🌿\n${invite}`;
+  return null;
+}
+
+/** سؤال بسيط قصير: مصادر أقل وإخراج أقصر ليبدأ الرد أسرع. */
+function isSimpleQuestion(input: string): boolean {
+  const n = normAr(input);
+  if (/(حكم|حلال|حرام|طلاق|ميراث|فتوي|يجوز|خلاف|مذهب|معامله|ربا)/.test(n)) return false;
+  return n.split(" ").filter(Boolean).length <= 6 || input.trim().length <= 45;
+}
+
 interface Ground { title: string; url: string; kind: string; text: string }
 async function fetchJsonT(url: string, ms = 7000, headers: Record<string, string> = {}): Promise<any> {
   const ctl = new AbortController();
@@ -111,15 +147,15 @@ async function fetchJsonT(url: string, ms = 7000, headers: Record<string, string
     return await res.json();
   } finally { clearTimeout(timer); }
 }
-async function siteGrounds(tokens: string[]): Promise<Ground[]> {
+async function siteGrounds(tokens: string[], simple = false): Promise<Ground[]> {
   const base = Deno.env.get("SUPABASE_URL") || "";
   const anon = Deno.env.get("SUPABASE_ANON_KEY") || "";
   if (!base || !anon || !tokens.length) return [];
   try {
     const ors = tokens.slice(0, 4).map((t) => "search_text.ilike.*" + encodeURIComponent(t) + "*").join(",");
     const url = base + "/rest/v1/content?select=type,title,body,source,grade,category" +
-      "&status=eq.published&or=(" + ors + ")&limit=30";
-    const rows = await fetchJsonT(url, 7000, { apikey: anon, authorization: "Bearer " + anon });
+      "&status=eq.published&or=(" + ors + ")&limit=20";
+    const rows = await fetchJsonT(url, 2800, { apikey: anon, authorization: "Bearer " + anon });
     if (!Array.isArray(rows)) return [];
     const typeAr: Record<string, string> = { hadith: "حديث", sunnah: "سنة", science: "علوم شرعية", azkar: "أذكار", article: "مقالات", quran: "قرآن", tafsir: "تفسير" };
     return rows.map((r: any) => {
@@ -136,12 +172,12 @@ async function siteGrounds(tokens: string[]): Promise<Ground[]> {
       .map(({ r }: any) => ({
         kind: "site", url: "#" + (r.type || "hadith"),
         title: String(r.title || "") + " — من قسم " + (typeAr[r.type] || r.type) + " بموقع الكلم الطيب",
-        text: String(r.body || "").slice(0, 300) +
+        text: String(r.body || "").slice(0, simple ? 220 : 300) +
           (r.source ? "\nالمصدر: " + r.source : "") + (r.grade ? " — الدرجة: " + r.grade : ""),
       }));
   } catch { return []; }
 }
-async function quranGrounds(q: string, tokens: string[]): Promise<Ground[]> {
+async function quranGrounds(q: string, tokens: string[], simple = false): Promise<Ground[]> {
   const out: Ground[] = [];
   const API = "https://api.alquran.cloud/v1";
   try {
@@ -152,15 +188,15 @@ async function quranGrounds(q: string, tokens: string[]): Promise<Ground[]> {
       if (cm && Number(cm[1]) >= 1 && Number(cm[1]) <= 114) ref = { surah: Number(cm[1]), ayah: Number(cm[2]) };
     }
     if (ref) {
-      const j = await fetchJsonT(API + "/ayah/" + ref.surah + ":" + ref.ayah + "/editions/quran-uthmani,ar.muyassar,ar.jalalayn");
+      const j = await fetchJsonT(API + "/ayah/" + ref.surah + ":" + ref.ayah + "/editions/quran-uthmani,ar.muyassar,ar.jalalayn", 2800);
       const d = j?.data || [];
       if (d[0]) {
         const name = d[0].surah?.name || ("سورة " + ref.surah);
         out.push({
           kind: "quran", url: "#mushaf",
           title: name + "، الآية " + ref.ayah + " مع التفسير الميسر والجلالين",
-          text: "﴿" + d[0].text + "﴾\nالتفسير الميسر: " + String(d[1]?.text || "").slice(0, 400) +
-            "\nتفسير الجلالين: " + String(d[2]?.text || "").slice(0, 300),
+          text: "﴿" + d[0].text + "﴾\nالتفسير الميسر: " + String(d[1]?.text || "").slice(0, simple ? 300 : 400) +
+            "\nتفسير الجلالين: " + String(d[2]?.text || "").slice(0, simple ? 200 : 300),
         });
       }
       return out;
@@ -169,14 +205,14 @@ async function quranGrounds(q: string, tokens: string[]): Promise<Ground[]> {
     const phrase = tokens.slice(0, 3).join(" ");
     let matches: any[] = [];
     try {
-      const j = await fetchJsonT(API + "/search/" + encodeURIComponent(phrase) + "/all/quran-simple");
+      const j = await fetchJsonT(API + "/search/" + encodeURIComponent(phrase) + "/all/quran-simple", 2800);
       matches = (j?.data?.matches || []).slice(0, 2);
     } catch { /* جرّب أطول كلمة وحدها */ }
     if (!matches.length) {
-      for (const term of [...tokens].sort((a, b) => b.length - a.length).slice(0, 3)) {
+      for (const term of [...tokens].sort((a, b) => b.length - a.length).slice(0, simple ? 1 : 2)) {
         if (term === phrase) continue;
         try {
-          const j2 = await fetchJsonT(API + "/search/" + encodeURIComponent(term) + "/all/quran-simple");
+          const j2 = await fetchJsonT(API + "/search/" + encodeURIComponent(term) + "/all/quran-simple", 2800);
           matches = (j2?.data?.matches || []).slice(0, 2);
         } catch { /* جرّب الكلمة التالية */ }
         if (matches.length) break;
@@ -188,9 +224,9 @@ async function quranGrounds(q: string, tokens: string[]): Promise<Ground[]> {
     const first = matches[0];
     if (first && out[0]) {
       try {
-        const t = await fetchJsonT(API + "/ayah/" + first.surah.number + ":" + first.numberInSurah + "/ar.muyassar");
+        const t = await fetchJsonT(API + "/ayah/" + first.surah.number + ":" + first.numberInSurah + "/ar.muyassar", 2800);
         if (t?.data?.text) {
-          out[0].text += "\nالتفسير الميسر: " + String(t.data.text).slice(0, 300);
+          out[0].text += "\nالتفسير الميسر: " + String(t.data.text).slice(0, simple ? 220 : 300);
           out[0].title += " مع التفسير الميسر";
         }
       } catch { /* اختياري */ }
@@ -204,14 +240,14 @@ function hadithBooks() {
   hadithCache = Promise.all(
     [["ara-nawawi", "الأربعون النووية"], ["ara-qudsi", "الأربعون القدسية"]].map(async ([id, name]) => {
       try {
-        const j = await fetchJsonT("https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/" + id + ".min.json", 10000);
+        const j = await fetchJsonT("https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/" + id + ".min.json", 4000);
         return (j?.hadiths || []).map((h: any) => ({ book: name, num: h.hadithnumber, text: String(h.text || ""), norm: normAr(h.text || "") }));
       } catch { return []; }
     }),
   ).then((all) => all[0].concat(all[1]));
   return hadithCache;
 }
-async function hadithGrounds(tokens: string[]): Promise<Ground[]> {
+async function hadithGrounds(tokens: string[], simple = false): Promise<Ground[]> {
   if (!tokens.length) return [];
   try {
     const books = await hadithBooks();
@@ -221,15 +257,22 @@ async function hadithGrounds(tokens: string[]): Promise<Ground[]> {
       return { h, score, longest };
     }).filter((x) => x.score >= 2 || (x.score === 1 && x.longest >= 5))
       .sort((a, b) => b.score - a.score).slice(0, 2)
-      .map(({ h }) => ({ kind: "hadith", url: "#hadith", title: h.book + " — حديث رقم " + h.num, text: h.text.slice(0, 350) }));
+      .map(({ h }) => ({ kind: "hadith", url: "#hadith", title: h.book + " — حديث رقم " + h.num, text: h.text.slice(0, simple ? 260 : 350) }));
   } catch { return []; }
 }
-async function gatherGrounds(question: string): Promise<Ground[]> {
+async function gatherGrounds(question: string, simple = false): Promise<Ground[]> {
   const tokens = tokensOf(question);
-  const [quran, hadith, site] = await Promise.all([
-    quranGrounds(question, tokens), hadithGrounds(tokens), siteGrounds(tokens),
+  // كل المصادر بالتوازي وبمهلة قصيرة: مصدر بطيء يُتخطى ولا يؤخر بدء الرد
+  const deadline = (p: Promise<Ground[]>) => Promise.race([
+    p.catch(() => [] as Ground[]),
+    new Promise<Ground[]>((resolve) => setTimeout(() => resolve([]), 3000)),
   ]);
-  return [...quran, ...hadith, ...site];
+  const [quran, hadith, site] = await Promise.all([
+    deadline(quranGrounds(question, tokens, simple)),
+    deadline(hadithGrounds(tokens, simple)),
+    deadline(siteGrounds(tokens, simple)),
+  ]);
+  return [...quran, ...hadith, ...site].slice(0, simple ? 5 : 6);
 }
 
 interface HistoryTurn { role: string; content: string }
@@ -244,6 +287,7 @@ async function callGemini(
   history: HistoryTurn[],
   attempt: GeminiAttempt,
   groundsContext: string,
+  opts: { stream?: boolean; maxTokens?: number } = {},
 ): Promise<Response> {
   const fullQuestion = groundsContext
     ? question + "\n\nمصادر موثوقة مرقمة جُمعت لك من القرآن وتفسيره وكتب الحديث ومحتوى موقع الكلم الطيب (ركّب إجابتك منها واذكر رقم المصدر [n] بعد كل معلومة):\n" + groundsContext
@@ -261,9 +305,11 @@ async function callGemini(
     system_instruction: SYSTEM_PROMPT,
     // لا نخزن المحادثة على خادم جوجل؛ التاريخ يصل مع كل طلب من الموقع.
     store: false,
+    // بث تدريجي: يبدأ نص الرد في الظهور خلال ثوانٍ بدل انتظار اكتماله
+    stream: opts.stream === true,
     generation_config: attempt.fullConfig
-      ? { max_output_tokens: 700, thinking_level: "minimal" }
-      : { max_output_tokens: 700 },
+      ? { max_output_tokens: opts.maxTokens || 600, thinking_level: "minimal" }
+      : { max_output_tokens: opts.maxTokens || 600 },
   };
   if (attempt.useSearch) body.tools = [{ type: "google_search" }];
   const ctl = new AbortController();
@@ -314,18 +360,48 @@ Deno.serve(async (req: Request) => {
   const apiKey = Deno.env.get("GEMINI_API_KEY") || "";
   const configuredModel = (Deno.env.get("GEMINI_MODEL") || "")
     .trim().replace(/^models\//, "");
-  // سلسلة عالية الحصة المجانية: lite أولًا ثم flash، ونموذج السر إن ضُبط يتقدمهما.
-  const modelChain = [configuredModel, "gemini-3.5-flash-lite", "gemini-3.6-flash"]
+  // أسرع نموذج مجاني أولًا ليبدأ الرد خلال ثوانٍ، ثم lite الأعلى حصة،
+  // ثم flash. نموذج السر إن ضُبط يتقدمهم. عند 429 انتقال فوري للتالي.
+  const modelChain = [configuredModel, "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.6-flash"]
     .filter((m, i, arr) => m && arr.indexOf(m) === i);
   const primaryModel = modelChain[0];
   // بحث جوجل متوقف افتراضيًا (حصة مجانية صفر وبطء شديد قبل الفشل)؛
   // يُفعَّل فقط بسر ENABLE_SEARCH=1 إن توفرت له حصة على المفتاح.
   const searchEnabled = (Deno.env.get("ENABLE_SEARCH") || "").trim() === "1";
   if (req.method === "GET") {
-    return json(req, 200, { ok: true, service: "basair", version: 5, configured: apiKey.length > 0, model: primaryModel, models: modelChain, search: searchEnabled, api: "gemini-interactions-v1", sources: ["القرآن والتفسير الميسر والجلالين", "الأربعون النووية والقدسية", "محتوى موقع الكلم الطيب"] });
+    return json(req, 200, { ok: true, service: "basair", version: 6, configured: apiKey.length > 0, model: primaryModel, models: modelChain, search: searchEnabled, stream: true, quick: true, api: "gemini-interactions-v1", sources: ["القرآن والتفسير الميسر والجلالين", "الأربعون النووية والقدسية", "محتوى موقع الكلم الطيب"] });
   }
   if (req.method !== "POST") {
     return json(req, 405, { error: "method_not_allowed", message: "استخدم POST." });
+  }
+
+  let payload: { question?: unknown; history?: unknown; hp?: unknown; stream?: unknown };
+  try {
+    payload = await req.json();
+  } catch {
+    return json(req, 400, { error: "bad_json", message: "طلب غير صالح." });
+  }
+  if (typeof payload.hp === "string" && payload.hp.length > 0) {
+    return json(req, 400, { error: "rejected", message: "طلب مرفوض." });
+  }
+  const question = typeof payload.question === "string" ? payload.question.trim() : "";
+  if (question.length < 1 || question.length > MAX_QUESTION) {
+    return json(req, 400, {
+      error: "bad_question",
+      message: "اكتب سؤالًا دينيًا واضحًا لا يتجاوز " + MAX_QUESTION + " حرف.",
+    });
+  }
+  // التحيات والكلام القصير جدًا: رد فوري محلي دون نموذج أو حد استخدام،
+  // فلا ينتظر من قال «هلا» توليد النموذج أبدًا.
+  const quick = quickReply(question);
+  if (quick) {
+    return json(req, 200, { answer: quick, inScope: true, sources: [], quick: true });
+  }
+  if (question.length < 2) {
+    return json(req, 400, {
+      error: "bad_question",
+      message: "اكتب سؤالًا دينيًا واضحًا لا يتجاوز " + MAX_QUESTION + " حرف.",
+    });
   }
   if (!apiKey) {
     return json(req, 503, {
@@ -339,23 +415,6 @@ Deno.serve(async (req: Request) => {
       message: "وصلت إلى حد الاستخدام المؤقت لبصائر. انتظر قليلًا ثم حاول مرة أخرى.",
     });
   }
-
-  let payload: { question?: unknown; history?: unknown; hp?: unknown };
-  try {
-    payload = await req.json();
-  } catch {
-    return json(req, 400, { error: "bad_json", message: "طلب غير صالح." });
-  }
-  if (typeof payload.hp === "string" && payload.hp.length > 0) {
-    return json(req, 400, { error: "rejected", message: "طلب مرفوض." });
-  }
-  const question = typeof payload.question === "string" ? payload.question.trim() : "";
-  if (question.length < 2 || question.length > MAX_QUESTION) {
-    return json(req, 400, {
-      error: "bad_question",
-      message: "اكتب سؤالًا دينيًا واضحًا لا يتجاوز " + MAX_QUESTION + " حرف.",
-    });
-  }
   const history: HistoryTurn[] = Array.isArray(payload.history)
     ? payload.history
         .filter((t): t is HistoryTurn =>
@@ -367,19 +426,19 @@ Deno.serve(async (req: Request) => {
           content: String(t.content).slice(0, 400),
         }))
     : [];
+  const simple = isSimpleQuestion(question);
+  const maxTokens = simple ? 400 : 600;
 
-  const models = modelChain;
-
-  const grounds = await gatherGrounds(question);
+  const grounds = await gatherGrounds(question, simple);
   const kindAr: Record<string, string> = { quran: "قرآن وتفسير", hadith: "كتب حديث موثقة", site: "محتوى موقع الكلم الطيب" };
   const groundsContext = grounds
     .map((g, i) => "[" + (i + 1) + "] (" + (kindAr[g.kind] || g.kind) + ") " + g.title + "\n" + g.text)
     .join("\n\n");
+  const groundSources = grounds.map((g) => ({ title: g.title, url: g.url }));
 
-  // محاولات متدرجة لكل نموذج: بلا بحث جوجل مباشرة (افتراضيًا، لأن حصته
-  // المجانية صفر وكانت محاولته تؤخر الرد 70-90 ثانية)، ثم بإعدادات توليد
-  // دنيا، وبعدها فقط النموذج التالي. محاولة البحث لا تُجرَّب إلا بسر
-  // ENABLE_SEARCH=1، وحينها أي خطأ فيها يسقط لبلا بحث بنفس النموذج.
+  // محاولات لكل نموذج: بلا بحث مباشرة (حصته المجانية صفر)، وإعدادات
+  // دنيا عند خطأ إعدادات فقط؛ عند 429 أو عطل خادم انتقال فوري للنموذج
+  // التالي دون إضاعة وقت. البحث لا يُجرَّب إلا بسر ENABLE_SEARCH=1.
   const attempts: GeminiAttempt[] = searchEnabled
     ? [
         { useSearch: true, fullConfig: true },
@@ -390,18 +449,130 @@ Deno.serve(async (req: Request) => {
         { useSearch: false, fullConfig: true },
         { useSearch: false, fullConfig: false },
       ];
+
+  /* ===== بث تدريجي SSE: يبدأ نص الرد في الظهور خلال ثوانٍ ===== */
+  if (payload.stream === true) {
+    const enc = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (obj: unknown) => {
+          try { controller.enqueue(enc.encode("data: " + JSON.stringify(obj) + "\n\n")); } catch { /* أغلق العميل */ }
+        };
+        try {
+          send({ type: "sources", sources: groundSources });
+          let lastStatus = 0;
+          let sentAny = false;
+          let finalText = "";
+          let inScope = true;
+          outer:
+          for (const model of modelChain) {
+            for (const attempt of attempts) {
+              let res: Response;
+              try {
+                res = await callGemini(apiKey, model, question, history, attempt, groundsContext, { stream: true, maxTokens });
+              } catch {
+                lastStatus = 504;
+                if (attempt.useSearch) continue;
+                break; // عطل اتصال: النموذج التالي فورًا
+              }
+              lastStatus = res.status;
+              if (!res.ok || !res.body) {
+                await res.text().catch(() => "");
+                if (attempt.useSearch) continue;
+                if (res.status === 400 && attempt.fullConfig) continue; // إعدادات دنيا
+                break; // 429/5xx: النموذج التالي فورًا
+              }
+              const reader = res.body.getReader();
+              const decoder = new TextDecoder();
+              let buf = "";
+              let hold = "";
+              let markerChecked = false;
+              const marker = "[خارج-النطاق]";
+              const emit = (text: string) => {
+                if (!text) return;
+                sentAny = true;
+                finalText += text;
+                send({ type: "delta", text });
+              };
+              const feed = (text: string) => {
+                if (markerChecked) { emit(text); return; }
+                hold += text;
+                if (hold.length < marker.length + 2) return;
+                markerChecked = true;
+                if (hold.startsWith(marker)) {
+                  inScope = false;
+                  emit(hold.slice(marker.length).trimStart());
+                } else emit(hold);
+                hold = "";
+              };
+              try {
+                for (;;) {
+                  const chunk = await reader.read();
+                  if (chunk.done) break;
+                  buf += decoder.decode(chunk.value, { stream: true });
+                  const lines = buf.split("\n");
+                  buf = lines.pop() || "";
+                  for (const line of lines) {
+                    if (!line.startsWith("data:")) continue;
+                    const data = line.slice(5).trim();
+                    if (!data || data === "[DONE]") continue;
+                    let ev: any = null;
+                    try { ev = JSON.parse(data); } catch { continue; }
+                    if (ev?.event_type === "step.delta" && ev?.delta?.type === "text" && ev?.delta?.text) {
+                      feed(String(ev.delta.text));
+                    }
+                  }
+                }
+              } catch { /* انقطع البث: ما وصل يُعرض كما هو */ }
+              if (!markerChecked && hold) {
+                markerChecked = true;
+                if (hold.startsWith(marker)) {
+                  inScope = false;
+                  emit(hold.slice(marker.length).trim());
+                } else emit(hold);
+                hold = "";
+              }
+              if (sentAny) break outer;
+              // لم يصل نص: جرّب المحاولة/النموذج التالي
+              if (!attempt.fullConfig) break;
+            }
+          }
+          if (sentAny) {
+            send({ type: "done", answer: finalText, inScope, sources: inScope ? groundSources : [] });
+          } else if (lastStatus === 429) {
+            send({ type: "error", error: "upstream_rate_limited", message: "وصل بصائر إلى حد الاستخدام المجاني مؤقتًا. حاول مرة أخرى بعد قليل." });
+          } else {
+            send({ type: "error", error: "upstream_error", upstream_status: lastStatus, message: "تعذّرت إجابة بصائر الآن. حاول مرة أخرى بعد قليل." });
+          }
+        } catch {
+          send({ type: "error", error: "upstream_error", message: "تعذّرت إجابة بصائر الآن. حاول مرة أخرى بعد قليل." });
+        } finally {
+          try { controller.close(); } catch { /* مغلق */ }
+        }
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        ...corsHeaders(req),
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache",
+        "X-Accel-Buffering": "no",
+      },
+    });
+  }
+
+  /* ===== رد JSON عادي (توافق مع أي عميل قديم) ===== */
   let lastStatus = 0;
   let lastUpstreamMessage = "";
-  for (const model of models) {
+  for (const model of modelChain) {
     for (const attempt of attempts) {
       let res: Response;
       try {
-        res = await callGemini(apiKey, model, question, history, attempt, groundsContext);
+        res = await callGemini(apiKey, model, question, history, attempt, groundsContext, { maxTokens });
       } catch {
-        // انقطاع/مهلة: إن كانت محاولة البحث فجرّب بلا بحث بنفس النموذج،
-        // وإن فشلت الدنيا أيضًا انتقل للنموذج التالي.
         lastStatus = 504;
-        if (attempt.useSearch || attempt.fullConfig) continue;
+        if (attempt.useSearch) continue;
         break;
       }
       lastStatus = res.status;
@@ -411,18 +582,17 @@ Deno.serve(async (req: Request) => {
         if (typeof upstream === "string" && upstream) {
           lastUpstreamMessage = upstream.replace(/\s+/g, " ").slice(0, 240);
         }
-        // أي خطأ في محاولة البحث (429 حد حصة أو غيره) يسقط لمحاولة بلا
-        // بحث بنفس النموذج؛ فحصة البحث أضيق وقد تنفد وحدها. وخطأ بلا
-        // بحث يسقط للإعدادات الدنيا، وبعدها فقط النموذج التالي.
-        if (attempt.useSearch || attempt.fullConfig) continue;
-        break;
+        if (attempt.useSearch) continue;
+        if (res.status === 400 && attempt.fullConfig) continue;
+        break; // 429/5xx: النموذج التالي فورًا
       }
       const data = await res.json().catch(() => null);
       const { text, citations } = parseInteraction(data);
-      if (!text) continue;
-      // مصادر مرقمة أولًا بنفس ترتيب التوثيق [n] في الإجابة، ثم روابط بحث جوجل
-      const sources: Array<{ title: string; url: string }> =
-        grounds.map((g) => ({ title: g.title, url: g.url }));
+      if (!text) {
+        if (attempt.fullConfig) continue;
+        break;
+      }
+      const sources = [...groundSources];
       for (const citation of citations) {
         if (sources.length >= 8) break;
         if (!sources.some((src) => src.url === citation.url)) sources.push(citation);
